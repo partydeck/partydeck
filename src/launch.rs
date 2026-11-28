@@ -608,7 +608,7 @@ use crate::handler::{Handler, SDL2Override};
 use crate::paths::{BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
 use crate::profiles::create_profile_gamesave;
 use crate::session::{Instance, InstanceId, InstanceInputEvt};
-use crate::unshare::{NamespaceSetup, RemoteNamespace};
+use crate::unshare::{MountType, NamespaceSetup, RemoteNamespace};
 use crate::util::OsFmt;
 
 
@@ -679,9 +679,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
         
         for real_dev in input_state.devices_ordered() {
             if real_dev.1.device_id == Some(dev.device_id) {
-                if let Some(path) = real_dev.0.clone().file_name().and_then(|fname| fname.to_str()).map(|fname| String::from(fname)) {
-                    used_dev_paths.push(path);
-                }
+                used_dev_paths.push(real_dev.0.clone());
 
                 dev_is_kbm = match real_dev.1.device_type() {
                     crate::input::DeviceType::Gamepad => false,
@@ -956,11 +954,25 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
 
     println!("Spawning game command: {:?}", command_to_bash(&cmd));
 
-    
+
+    let mut mounts = vec![
+        MountType::Overlay { target: PathBuf::from("/home/"), source: PathBuf::from("/home/"), overlay: None, work: None }
+    ];
+    for (target, source) in bind_paths {
+        mounts.push(MountType::Bind { target, source });
+    }
+    for dev in used_dev_paths {
+        mounts.push(MountType::MkFile { target: dev.clone(), fail_if_exists: false });
+        mounts.push(MountType::Bind { source: dev.clone(), target: dev.clone() });
+    }
+
+
     let child_rmt = RemoteNamespace::new(NamespaceSetup{
         cmd,
-        input_devs: used_dev_paths,
-        bind_mounts: bind_paths
+        
+        mounts: mounts,
+        isolate_tmp: false,
+        default_partydeck_mounts: true,
     }).map_err(|e| format!("{e:?}"))?;
 
     

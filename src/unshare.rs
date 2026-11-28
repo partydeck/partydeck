@@ -7,19 +7,11 @@ use std::{
 
 use anyhow::{Context, bail};
 use nix::{
-    cmsg_space,
-    errno::Errno,
-    fcntl::{AT_FDCWD, OFlag, openat},
-    libc,
-    mount::{MntFlags, MsFlags, mount, umount2},
-    poll,
-    sched::{CloneFlags, unshare},
-    sys::{
+    cmsg_space, errno::Errno, fcntl::{AT_FDCWD, OFlag, openat}, libc::{self, SYS_capset}, mount::{MntFlags, MsFlags, mount, umount2}, poll, sched::{CloneFlags, unshare}, sys::{
         signal,
         socket::{self, ControlMessage, ControlMessageOwned, recvmsg, sendmsg, socketpair},
         stat::{Mode, umask},
-    },
-    unistd::{ForkResult, Pid, chdir, fchdir, fork, mkdir, pivot_root, unlink},
+    }, unistd::{ForkResult, Pid, chdir, fchdir, fork, mkdir, pivot_root, unlink},
 };
 use serde::{Deserialize, Serialize};
 
@@ -33,8 +25,9 @@ pub enum RpcMessage {
         stderr: Option<usize>,
     },
     LaunchFailed,
-    AddInputDev(String),
-    RemInputDev(String),
+
+    Mount(MountType),
+    Unmount(PathBuf),
 }
 
 #[repr(transparent)]
@@ -146,10 +139,182 @@ impl Drop for RpcSocket {
     }
 }
 
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum MountType {
+    Overlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work: Option<PathBuf>},
+    Bind {target: PathBuf, source: PathBuf},
+    Temp {target: PathBuf},
+
+    MkDir {target: PathBuf, fail_if_exists: bool},
+    MkFile {target: PathBuf, fail_if_exists: bool}, // Will only write if file not exists
+    WriteFile {target: PathBuf, data: String, overwrite: bool, fail_if_exists: bool},
+
+    Unmount {target: PathBuf},
+    Unlink {target: PathBuf},
+}
+impl MountType {
+    pub fn execute(&self) -> anyhow::Result<()> {
+        self.inner_execute().with_context(|| format!("While processing mount: {:?}", self))
+    }
+    fn inner_execute(&self) -> anyhow::Result<()> {
+        match self {
+            MountType::Overlay {target, source, overlay, work} => {
+
+                let work_dir = if let 
+                    Some(work_dir) = work.clone() {
+                    work_dir
+                } else {
+                    let work_dir = PathBuf::from(
+                        "/tmp/PARTYDECK_TEMP_UNSHARE/"
+                    ).join(format!("work-{}",fastrand::u64(..)));
+
+                    (Self::MkDir { target: work_dir.clone(), fail_if_exists: true }).execute()?;
+
+                    work_dir
+                };
+
+
+                let overlay_dir = if let 
+                    Some(overlay_dir) = overlay.clone() {
+                    overlay_dir
+                } else {
+                    let overlay_dir = PathBuf::from(
+                        "/tmp/PARTYDECK_TEMP_UNSHARE/"
+                    ).join(format!("overlay-{}",fastrand::u64(..)));
+
+                    (Self::MkDir { target: overlay_dir.clone(), fail_if_exists: true }).execute()?;
+
+                    overlay_dir
+                };
+
+
+
+
+                let lower_dir = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
+
+
+                
+                let opts = format!(
+                    "lowerdir={},upperdir={},workdir={},userxattr", 
+                    lower_dir.canonicalize()?.to_string_lossy(),
+                    overlay_dir.canonicalize()?.to_string_lossy(),
+                    work_dir.canonicalize()?.to_string_lossy(),
+                );
+
+
+                // Mount works, but only if we dont have circular refrence.
+                // mount(
+                //     NONE_STR,
+                //     target,
+                //     Some("overlay"),
+                //     MsFlags::empty(),
+                //     Some(OsStr::new(&opts)),
+                // ).context(format!("Failed to bind overlayfs {:?} - {}", target, opts))?;
+
+
+
+                // Fallback if we dont have cant, unfortunately doesnt work as fuse api is not working EVEN with setcap.
+
+                // let fuse_target = PathBuf::from(
+                //     "/tmp/PARTYDECK_TEMP_UNSHARE/"
+                // ).join(format!("fuse-target-{}",fastrand::u64(..)));
+
+                // (Self::MkDir { target: fuse_target.clone(), fail_if_exists: true }).execute()?;
+
+                // let mut cmd = Command::new("fuse-overlayfs");
+                // cmd.args(["-o", &opts, &fuse_target.to_string_lossy()]);
+
+                // let status = cmd
+                //     .status()
+                //     .map_err(|_| anyhow::format_err!("Fuse-overlayfs executable not found; Please install fuse-overlayfs through your distro's package manager. If you already have it installed (or are on SteamOS, where it should be pre-installed), open up an issue on the GitHub."))?;
+                // if !status.success() {
+                //     anyhow::bail!("fuse-overlayfs mount failed.");
+                // }
+
+
+                // (Self::Bind { target: target.clone(), source: fuse_target }).execute()?;
+
+
+            },
+            MountType::Bind { target, source } => {
+                let source = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
+
+                println!("{:?} - {} - {:?}", source.clone(), source.exists(), std::fs::metadata(source.clone()));
+                println!("{:?} - {} - {:?}", target.clone(), target.exists(), std::fs::metadata(target.clone()));
+                mount(
+                    Some(
+                        &source
+                    ),
+                    target,
+                    NONE_STR,
+                    MsFlags::MS_BIND | MsFlags::MS_SILENT,
+                    None::<&OsStr>,
+                ).context(format!("Failed to bind mount device {:?}", target))?;
+            },
+            MountType::Temp { target } => {
+                mount(
+                    NONE_STR,
+                    target,
+                    Some("tmpfs"),
+                    MsFlags::MS_NOSUID | MsFlags::MS_SILENT,
+                    None::<&OsStr>,
+                ).context(format!("Failed to mount tmpfs on {:?}", target))?;
+            },
+            MountType::MkDir { target, fail_if_exists } => {
+                if let Err(e) = mkdir(
+                    target,
+                    Mode::from_bits_retain(0o755),
+                ) && *fail_if_exists {
+                    Err(e)?
+                }
+            },
+            MountType::MkFile { target, fail_if_exists } => {
+                if let Err(e) = 
+                    File::create_new(target.as_path()) 
+                    && *fail_if_exists {
+                    Err(e)?
+                }
+            },
+            MountType::WriteFile { target, data, overwrite, fail_if_exists } => {
+                match if *overwrite {
+                    File::create(target)
+                } else {
+                    File::create_new(target)
+                } {
+                    Ok(mut file) => {
+                        file.write(&data.clone().into_bytes())?;
+                        file.flush()?;
+                    },
+                    Err(e) => {
+                        if *fail_if_exists {Err(e)?}
+                        return Ok(());
+                    },
+                }
+            },
+            MountType::Unmount { target } => {
+                if target.exists() {
+                    umount2(target, MntFlags::MNT_DETACH).context(format!("Failed to unmount device {:?}", target))?;
+                }
+            },
+            MountType::Unlink { target } => {
+                let _ = unlink(target); // I really dont care, this can fail, doesnt affect much.
+            },
+        }
+
+        Ok(())
+    }
+}
+
 pub struct NamespaceSetup {
     pub cmd: Command,
-    pub input_devs: Vec<String>,
-    pub bind_mounts: Vec<(PathBuf, PathBuf)>,
+    
+    pub mounts: Vec<MountType>,
+    pub isolate_tmp: bool,
+
+    // pub mount_use_fuseoverlay: bool,
+
+    pub default_partydeck_mounts: bool,
 }
 
 #[allow(unused)]
@@ -247,12 +412,30 @@ impl RemoteNamespace {
     }
 
     pub fn bind_device(&mut self, event: String) -> anyhow::Result<()> {
+        let dev_input_base = PathBuf::from("/dev/input").join(event);
+
         self.remote_socket
-            .send_message(RpcMessage::AddInputDev(event))
+            .send_message(RpcMessage::Mount(
+                MountType::MkFile { target: dev_input_base.clone(), fail_if_exists: false }
+            ))?;
+        self.remote_socket
+            .send_message(RpcMessage::Mount(
+                MountType::Bind { target: dev_input_base.clone(), source: dev_input_base }
+            ))?;
+
+        Ok(())
     }
     pub fn unbind_device(&mut self, event: String) -> anyhow::Result<()> {
+        let dev_input_base = PathBuf::from("/dev/input").join(event);
         self.remote_socket
-            .send_message(RpcMessage::RemInputDev(event))
+            .send_message(RpcMessage::Mount(
+                MountType::Unmount { target: dev_input_base.clone() }
+            ))?;
+        self.remote_socket
+            .send_message(RpcMessage::Mount(
+                MountType::Unlink { target: dev_input_base.clone() }
+            ))?;
+        Ok(())
     }
 }
 
@@ -309,11 +492,8 @@ fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::Resu
                     child.0.kill().context("Failed to kill child when host died")?;
                     return Ok(());
                 }
-                (RpcMessage::AddInputDev(device_path), _) => {
-                    inner_bind_device(&device_path)?;
-                }
-                (RpcMessage::RemInputDev(device_path), _) => {
-                    inner_unbind_device(&device_path)?;
+                (RpcMessage::Mount(mount), _) => {
+                    mount.execute()?;
                 }
                 _ => {
                     anyhow::bail!("Got sent some invalid command to container.");
@@ -323,41 +503,41 @@ fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::Resu
     }
 }
 
-fn inner_bind_device(device_path: &String) -> anyhow::Result<()> {
-    let from_path =
-        PathBuf::from("/tmp/PARTYDECK_HOST_DEV_INPUT_MOUNT").join(device_path);
-    let to_path = PathBuf::from("/dev/input").join(device_path);
-    println!("Bind request: {from_path:?} -> {to_path:?}");
 
-    if !to_path.exists() {
-        std::fs::File::create(&to_path).context("Failed to create device mount point")?;
-    }
+fn mount_old_in_new_namespace() -> anyhow::Result<()> {
 
-    // Command::spawn(Command::new("ls").arg("/tmp/PARTYDECK_HOST_DEV_INPUT_MOUNT"));
+    let base_unshare_path = PathBuf::from("/newroot/tmp/PARTYDECK_TEMP_UNSHARE");
 
-    // Prevents bugs if we try to bind the same path twice, the bind mount would fail if it was already bound.
-    // This avoids that by unbinding or maybe not, we dont care :D
-    let _ = umount2(&to_path, MntFlags::MNT_DETACH);
+    // Create fake /dev/input, and keep track of host's input so we can bind later.
+    let _ = mkdir(
+        &base_unshare_path,
+        Mode::from_bits_retain(0o755),
+    ); // Ignore if dir already created.
+
 
     mount(
-        Some(&from_path),
-        &to_path,
         NONE_STR,
-        MsFlags::MS_BIND | MsFlags::MS_SILENT,
+        &base_unshare_path,
+        Some("tmpfs"),
+        MsFlags::MS_NOSUID | MsFlags::MS_SILENT,
         None::<&OsStr>,
-    ).context(format!("Failed to bind mount device {device_path}"))?;
-    
-    Ok(())
-}
-fn inner_unbind_device(device_path: &String) -> anyhow::Result<()> {
-    let to_path = PathBuf::from("/dev/input").join(device_path);
-    println!("Unbind request: {to_path:?}, {}", to_path.exists());
+    ).context("Failed to mount tmpfs on PARTYDECK_TEMP_UNSHARE")?;
 
-    if to_path.exists() {
-        umount2(&to_path, MntFlags::MNT_DETACH).context(format!("Failed to unmount device {device_path}"))?;
-    }
 
-    let _ = unlink(&to_path); // I really dont care, this can fail, doesnt affect much.
+    let oldroot = base_unshare_path.join("oldroot");
+
+    let _ = mkdir(
+        &oldroot,
+        Mode::from_bits_retain(0o755),
+    ); // Ignore if dir already created.
+
+    mount(
+        Some("/oldroot/"),
+        &oldroot,
+        NONE_STR,
+        MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
+        None::<&OsStr>,
+    ).context("Failed to bind mount host / to temporary location")?;
 
     Ok(())
 }
@@ -381,92 +561,99 @@ fn enter_new_namespace(setup: &NamespaceSetup) -> anyhow::Result<()> {
         None::<&OsStr>,
     ).context("Failed to bind mount /oldroot to /newroot (--dev-bind / /)")?;
 
-    // Create fake /dev/input, and keep track of host's input so we can bind later.
-    let _ = mkdir(
-        "/newroot/tmp/PARTYDECK_HOST_DEV_INPUT_MOUNT",
-        Mode::from_bits_retain(0o755),
-    ); // Ignore if dir already created.
 
-    mount(
-        Some("/oldroot/dev/input"),
-        "/newroot/tmp/PARTYDECK_HOST_DEV_INPUT_MOUNT",
-        NONE_STR,
-        MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
-        None::<&OsStr>,
-    ).context("Failed to bind mount host /dev/input to temporary location")?;
-    mount(
-        NONE_STR,
-        "/newroot/dev/input",
-        Some("tmpfs"),
-        MsFlags::MS_NOSUID | MsFlags::MS_SILENT,
-        None::<&OsStr>,
-    ).context("Failed to mount tmpfs on /newroot/dev/input")?;
-
-    mkdir("/newroot/dev/input/by-path", Mode::from_bits_retain(0o755)).context("Failed to create /dev/input/by-path")?;
-    mkdir("/newroot/dev/input/by-id", Mode::from_bits_retain(0o755)).context("Failed to create /dev/input/by-id")?;
-
-    mount(
-        Some("/oldroot/dev/input/by-path"),
-        "/newroot/dev/input/by-path",
-        NONE_STR,
-        MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
-        None::<&OsStr>,
-    ).context("Failed to bind mount by-path")?;
-    mount(
-        Some("/oldroot/dev/input/by-id"),
-        "/newroot/dev/input/by-id",
-        NONE_STR,
-        MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
-        None::<&OsStr>,
-    ).context("Failed to bind mount by-id")?;
-
-
-
-
-
-
-
-
-
-
-
-    // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hastle patching 
-    // the out of scope wlroots "issue" that for some reason checks who owns this directory and refuses to launch
-    // if its not root or us, and seeing as root -> nobody:nobody, uid != 0. 
-    mount(
-        NONE_STR,
-        "/newroot/tmp/.X11-unix",
-        Some("tmpfs"),
-        MsFlags::MS_NOSUID | MsFlags::MS_SILENT,
-        None::<&OsStr>,
-    ).context("Failed to mount tmpfs on /newroot/tmp/.X11-unix")?;
-
-
-
-    for (bind_old, bind_new) in &setup.bind_mounts {
+    if setup.isolate_tmp {
         mount(
-            Some(&PathBuf::from("/oldroot/").join(bind_old)),
-            &PathBuf::from("/newroot/").join(bind_new),
             NONE_STR,
-            MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
+            "/tmp",
+            Some("tmpfs"),
+            MsFlags::MS_NOSUID | MsFlags::MS_NODEV | MsFlags::MS_SILENT,
             None::<&OsStr>,
-        ).context("Failed to bind mount by-id")?;
+        ).context("Failed to mount tmpfs on /tmp (isolate tmp stage)")?;
     }
 
 
-    // TODO: mount overlayfs.
+    mount_old_in_new_namespace()?;
 
     cleanup_enter_roots()?;
 
-    // Bind setup input devs before.
-    for dev in &setup.input_devs {
-        inner_bind_device(dev)?;
+    give_all_caps()?;
+
+
+
+    let mut mounts = vec![];
+    if setup.default_partydeck_mounts {
+        mounts.push(MountType::Temp     { target: "/dev/input".into()                                               });
+
+        mounts.push(MountType::MkDir    { target: "/dev/input/by-path".into(),  fail_if_exists: true                });
+        mounts.push(MountType::Bind     { target: "/dev/input/by-path".into(),  source: "/dev/input/by-path".into() });
+        
+        mounts.push(MountType::MkDir    { target: "/dev/input/by-id".into(),    fail_if_exists: true                });
+        mounts.push(MountType::Bind     { target: "/dev/input/by-id".into(),    source: "/dev/input/by-id".into()   });
+
+        // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hastle patching 
+        // the out of scope wlroots "issue" that for some reason checks who owns this directory and refuses to launch
+        // if its not root or us, and seeing as root -> nobody:nobody, uid != 0. 
+        mounts.push(MountType::Temp     { target: "/tmp/.X11-unix".into()                                           });
+        // mounts.push(MountType::Bind     { target: "/tmp/.X11-unix".into(),      source: "/tmp/.X11-unix".into()     });
+    }
+    mounts.extend(setup.mounts.clone());
+
+    for mount in mounts {
+        mount.execute()?;
+    }
+
+    Ok(())
+}
+
+fn give_all_caps() -> anyhow::Result<()>  {
+    #[repr(C)]
+    #[derive(Debug, Default, Clone, Copy)]
+    struct CapHeader {
+        version: u32,
+        pid: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Debug, Default, Clone, Copy)]
+    struct CapData {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+
+    // Using v3 requries 2 length, see man 2 capset.
+    const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+
+    let mut header = CapHeader { version: LINUX_CAPABILITY_VERSION_3, pid: 0 };
+    let mut data = [CapData::default(); 2];
+
+    unsafe {
+        cvt_libc_err(libc::syscall(
+            libc::SYS_capget,
+            &mut header,
+            data.as_mut_ptr(),
+        ))?;
+
+        // println!("Current capset - {:?} -- {:?}", header, data);
+
+        // Gives all child processes our caps. We dont have to decode just set them.
+        data[0].inheritable = data[0].permitted;
+        data[1].inheritable = data[1].permitted;
+
+        cvt_libc_err(libc::syscall(
+            libc::SYS_capset,
+            &mut header,
+            data.as_mut_ptr(),
+        ))?;
     }
 
     Ok(())
 }
 
 fn write_uid_map(uid: nix::unistd::Uid, gid: nix::unistd::Gid) -> anyhow::Result<()> {
+
+    // Maybe 0 0 10000 would work? but looks like maybe I tried that.
     let uid_map_content = format!("{} {} 1\n", uid.as_raw(), uid.as_raw());
     let gid_map_content = format!("{} {} 1\n", gid.as_raw(), gid.as_raw());
 

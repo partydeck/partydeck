@@ -603,6 +603,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
+
 use crate::app::{PadFilterType};
 use crate::handler::{Handler, SDL2Override};
 use crate::paths::{BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
@@ -663,7 +665,7 @@ fn command_to_bash(cmd: &Command) -> Result<String, String> {
     Ok(line)
 }
 
-pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String> {
+pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()> {
     // TODO SPAWN GAMESCOPE PROC
 
     let Some(ref mut launch_data) = inst.launch_data else {
@@ -704,7 +706,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
         }
     }
 
-    let (ready_read, ready_write) = nix::unistd::pipe().map_err(|e| format!("Pipe creation error: {e}"))?;
+    let (ready_read, ready_write) = nix::unistd::pipe().context("Pipe creation error")?;
     
     let mut cmd = Command::new("gamescope");
     cmd.args(["-R", &format!("/proc/self/fd/{}", ready_write.as_raw_fd())]);
@@ -719,9 +721,10 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
     let cfg = &launch_data.party_conf;
     let mut bind_paths = vec![];
 
-    create_profile_gamesave(&inst.profname, h).map_err(|e| e.to_string())?;
-    fuse_overlayfs_mount_gamedirs(h, &inst.id, inst.profname.clone()).map_err(|e| e.to_string())?;
+    create_profile_gamesave(&inst.profname, h).context("Creating game profile")?;
+    // fuse_overlayfs_mount_gamedirs(h, &inst.id, inst.profname.clone()).map_err(|e| e.to_string())?;
 
+    let gamedir = PathBuf::from(h.get_game_rootpath().context("Getting game root path")?);
 
     {
         let win = h.win();
@@ -740,23 +743,19 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
             || (runtime == "steamrt4"
                 && !PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime_4").exists())
         {
-            return Err(format!("Steam Runtime {runtime} not found! Runtime must be installed on the same drive that the Steam client is installed on.").into());
+            anyhow::bail!("Steam Runtime {runtime} not found! Runtime must be installed on the same drive that the Steam client is installed on.");
         }
 
 
 
-        let gamedir = if h.is_saved_handler() && !cfg.disable_mount_gamedirs && cfg.profile_unique_dirs {
-            PATH_PARTY.join("tmp").join(format!("game-{}", inst.id.0))
-        } else {
-            PathBuf::from(h.get_game_rootpath().map_err(|e| e.to_string())?)
-        };
+        
 
         if !gamedir.join(exec).exists() {
-            return Err(format!("Executable not found: {}", gamedir.join(exec).display()).into());
+            anyhow::bail!("Executable not found: {}", gamedir.join(exec).display());
         }
 
         let path_exec = gamedir.join(exec);
-        let cwd = path_exec.parent().ok_or_else(|| "couldn't get parent")?;
+        let cwd = path_exec.parent().context("Getting cwd for program")?;
 
         let path_prof = PATH_PARTY.join("profiles").join(&inst.profname);
         let path_pfx = PATH_PARTY
@@ -844,8 +843,8 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
                 cmd.env("SteamGameId", &appid.to_string());
             }
 
-            let sdk32_link = std::fs::read_link(PATH_STEAM.join("sdk32")).map_err(|e| format!("Failed to read sdk32 link: {}", e))?;
-            let sdk64_link = std::fs::read_link(PATH_STEAM.join("sdk64")).map_err(|e| format!("Failed to read sdk64 link: {}", e))?;
+            let sdk32_link = std::fs::read_link(PATH_STEAM.join("sdk32")).context("Failed to read sdk32 link")?;
+            let sdk64_link = std::fs::read_link(PATH_STEAM.join("sdk64")).context("Failed to read sdk64 link")?;
 
             bind_paths.push((
                 PATH_RES.join("goldberg/linux32"),
@@ -928,7 +927,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
 
         cmd.arg(&path_exec);
         
-        for arg in shell_words::split(&h.args).map_err(|a| a.to_string())? {
+        for arg in shell_words::split(&h.args).context("Splitting arguments in handler")? {
             let processed_arg = match &arg as &str {
                 "$PROFILE" => &inst.profname,
                 "$WIDTH" => &launch_data.starting_position.w.to_string(),
@@ -955,9 +954,25 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
     println!("Spawning game command: {:?}", command_to_bash(&cmd));
 
 
-    let mut mounts = vec![
-        MountType::Overlay { target: PathBuf::from("/home/"), source: PathBuf::from("/home/"), overlay: None, work: None }
-    ];
+    let mut mounts = vec![];
+
+
+    let game_root_path: PathBuf = h.get_game_rootpath().context("Getting game root path")?.into();
+    mounts.push(
+        // MountType::FuseOverlay {
+        //     target: game_root_path.clone(),
+        //     source: game_root_path.clone(),
+        //     overlay: None,//Some(h.path_handler.join("overlay")),
+        //     work_intermediate_target: None,
+        // }
+        MountType::Overlay { 
+            target: game_root_path.clone(),
+            source: game_root_path.clone(),
+            overlay: Some("/home/david/Desktop/temp/work/OVL".into()),
+            work: "/home/david/Desktop/temp/work/WORK".into(),
+        }
+    );
+
     for (target, source) in bind_paths {
         mounts.push(MountType::Bind { target, source });
     }
@@ -973,7 +988,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> Result<(), String>
         mounts: mounts,
         isolate_tmp: false,
         default_partydeck_mounts: true,
-    }).map_err(|e| format!("{e:?}"))?;
+    }).context("Creating child namespace")?;
 
     
 

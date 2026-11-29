@@ -189,7 +189,7 @@ impl Handler {
         trash_dir(&self.path_handler)
     }
 
-    pub fn get_game_rootpath(&self) -> Result<String, Box<dyn Error>> {
+    pub fn get_game_rootpath(&self) -> anyhow::Result<String> {
         if let Some(appid) = &self.steam_appid
             && let Some((app, library)) = steamlocate::SteamDir::locate()?
                 .find_app(*appid)
@@ -209,7 +209,7 @@ impl Handler {
             return Ok(self.path_gameroot.clone());
         }
 
-        Err("Game root path not found".into())
+        anyhow::bail!("Game root path not found")
     }
 
     pub fn save_to_json(&mut self) -> Result<(), Box<dyn Error>> {

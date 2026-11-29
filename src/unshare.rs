@@ -1,5 +1,5 @@
 use std::{
-    ffi::OsStr, fs::File, io::Write, os::{
+    ffi::OsStr, fs::{self, File}, io::Write, os::{
         fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
         unix::net::UnixStream,
     }, path::PathBuf, process::Command, time::Duration,
@@ -142,7 +142,11 @@ impl Drop for RpcSocket {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MountType {
-    Overlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work: Option<PathBuf>},
+    // FuseOverlay is a overlay that is mounted outside of the container, where the fuse is closed upon this object being dropped.
+    // Both work and target must be on the same block device, so they are specified together here.
+    FuseOverlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work_intermediate_target: Option<(PathBuf, PathBuf)>},
+    Overlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work: PathBuf},
+
     Bind {target: PathBuf, source: PathBuf},
     Temp {target: PathBuf},
 
@@ -154,26 +158,80 @@ pub enum MountType {
     Unlink {target: PathBuf},
 }
 impl MountType {
+    fn prepare_fuse_overlay(&self) -> anyhow::Result<(Vec<Self>, AutoDieChild)> {
+        let Self::FuseOverlay { target, source, overlay, work_intermediate_target  } = self else {bail!("Not a fuse request!")};
+
+        let overlay_dir = if let 
+            Some(overlay_dir) = overlay.clone() {
+            overlay_dir
+        } else {
+            let overlay_dir = PathBuf::from(
+                "/tmp/PARTYDECK_TEMP_UNSHARE/"
+            ).join(format!("overlay-{}",fastrand::u64(..)));
+
+            fs::create_dir_all(&overlay_dir)?;
+
+            overlay_dir
+        };
+
+        let (work, intermediate_target) = &if let 
+            Some(work_intermediate_target) = work_intermediate_target.clone() {
+            work_intermediate_target
+        } else {
+            let work = PathBuf::from(
+                "/tmp/PARTYDECK_TEMP_UNSHARE/"
+            ).join(format!("work-{}",fastrand::u64(..)));
+
+            fs::create_dir_all(&work)?;
+
+
+            let intermediate_target = PathBuf::from(
+                "/tmp/PARTYDECK_TEMP_UNSHARE/"
+            ).join(format!("intermediate_target-{}",fastrand::u64(..)));
+
+            fs::create_dir_all(&intermediate_target)?;
+
+            (work, intermediate_target)
+        };
+
+
+        for path in [intermediate_target, source, work] {
+            let _ = fs::create_dir_all(
+                path,
+            );
+        }
+
+
+        let opts = format!(
+            "lowerdir={},upperdir={},workdir={},userxattr", 
+            source.canonicalize().context("Cannonicalizing source")?.to_string_lossy(),
+            overlay_dir.canonicalize().context("Cannonicalizing overlay_dir")?.to_string_lossy(),
+            work.canonicalize().context("Cannonicalizing work")?.to_string_lossy(),
+        );
+
+        let mut cmd = Command::new("fuse-overlayfs");
+        cmd.args(["-f", "-o", "auto_unmount", "-o", &opts]);
+        cmd.arg(&intermediate_target);
+
+
+        Ok((
+            vec![
+                Self::MkDir { target: target.clone(), fail_if_exists: false },
+                Self::Bind { target: target.clone(), source: intermediate_target.clone() },
+            ],
+            AutoDieChild(cmd.spawn().context("Spawning fuse-overlayfs command")?)
+        ))
+    }
+
     pub fn execute(&self) -> anyhow::Result<()> {
         self.inner_execute().with_context(|| format!("While processing mount: {:?}", self))
     }
     fn inner_execute(&self) -> anyhow::Result<()> {
         match self {
+            MountType::FuseOverlay {..} => {
+                anyhow::bail!("FuseOverlay is not valid directly. Execute and replace before sending.");
+            }
             MountType::Overlay {target, source, overlay, work} => {
-
-                let work_dir = if let 
-                    Some(work_dir) = work.clone() {
-                    work_dir
-                } else {
-                    let work_dir = PathBuf::from(
-                        "/tmp/PARTYDECK_TEMP_UNSHARE/"
-                    ).join(format!("work-{}",fastrand::u64(..)));
-
-                    (Self::MkDir { target: work_dir.clone(), fail_if_exists: true }).execute()?;
-
-                    work_dir
-                };
-
 
                 let overlay_dir = if let 
                     Some(overlay_dir) = overlay.clone() {
@@ -183,65 +241,42 @@ impl MountType {
                         "/tmp/PARTYDECK_TEMP_UNSHARE/"
                     ).join(format!("overlay-{}",fastrand::u64(..)));
 
-                    (Self::MkDir { target: overlay_dir.clone(), fail_if_exists: true }).execute()?;
+                    fs::create_dir_all(&overlay_dir)?;
 
                     overlay_dir
                 };
 
 
-
-
                 let lower_dir = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
 
 
+                for path in [target, &lower_dir, work] {
+                    let _ = fs::create_dir_all(
+                        path,
+                    );
+                }
                 
                 let opts = format!(
                     "lowerdir={},upperdir={},workdir={},userxattr", 
                     lower_dir.canonicalize()?.to_string_lossy(),
                     overlay_dir.canonicalize()?.to_string_lossy(),
-                    work_dir.canonicalize()?.to_string_lossy(),
+                    work.canonicalize()?.to_string_lossy(),
                 );
 
 
                 // Mount works, but only if we dont have circular refrence.
-                // mount(
-                //     NONE_STR,
-                //     target,
-                //     Some("overlay"),
-                //     MsFlags::empty(),
-                //     Some(OsStr::new(&opts)),
-                // ).context(format!("Failed to bind overlayfs {:?} - {}", target, opts))?;
-
-
-
-                // Fallback if we dont have cant, unfortunately doesnt work as fuse api is not working EVEN with setcap.
-
-                // let fuse_target = PathBuf::from(
-                //     "/tmp/PARTYDECK_TEMP_UNSHARE/"
-                // ).join(format!("fuse-target-{}",fastrand::u64(..)));
-
-                // (Self::MkDir { target: fuse_target.clone(), fail_if_exists: true }).execute()?;
-
-                // let mut cmd = Command::new("fuse-overlayfs");
-                // cmd.args(["-o", &opts, &fuse_target.to_string_lossy()]);
-
-                // let status = cmd
-                //     .status()
-                //     .map_err(|_| anyhow::format_err!("Fuse-overlayfs executable not found; Please install fuse-overlayfs through your distro's package manager. If you already have it installed (or are on SteamOS, where it should be pre-installed), open up an issue on the GitHub."))?;
-                // if !status.success() {
-                //     anyhow::bail!("fuse-overlayfs mount failed.");
-                // }
-
-
-                // (Self::Bind { target: target.clone(), source: fuse_target }).execute()?;
-
-
+                mount(
+                    NONE_STR,
+                    target,
+                    Some("overlay"),
+                    MsFlags::empty(),
+                    Some(OsStr::new(&opts)),
+                ).context(format!("Failed to bind overlayfs {:?} - {}", target, opts))?;
             },
             MountType::Bind { target, source } => {
                 let source = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
 
-                println!("{:?} - {} - {:?}", source.clone(), source.exists(), std::fs::metadata(source.clone()));
-                println!("{:?} - {} - {:?}", target.clone(), target.exists(), std::fs::metadata(target.clone()));
+                // println!("{:?} - {} - {:?}", source.clone(), source.exists(), std::fs::metadata(source.clone()));
                 mount(
                     Some(
                         &source
@@ -262,9 +297,8 @@ impl MountType {
                 ).context(format!("Failed to mount tmpfs on {:?}", target))?;
             },
             MountType::MkDir { target, fail_if_exists } => {
-                if let Err(e) = mkdir(
+                if let Err(e) = fs::create_dir_all(
                     target,
-                    Mode::from_bits_retain(0o755),
                 ) && *fail_if_exists {
                     Err(e)?
                 }
@@ -325,13 +359,16 @@ pub struct RemoteNamespace {
     namespace_child: Pid,
     namespace_child_pidfd: PidFD,
 
+    // Kept up here so when we drop the namespace, fuse gets closed.
+    overlayfs_mounts: Vec<AutoDieChild>,
+
     pub child: Pid,
     pub child_pidfd: PidFD,
     pub child_stdin: Option<OwnedFd>,
     pub child_stdout: Option<OwnedFd>,
     pub child_stderr: Option<OwnedFd>,
 
-    pub setup: NamespaceSetup,
+    setup: NamespaceSetup,
 }
 impl RemoteNamespace {
     pub fn new(mut setup: NamespaceSetup) -> anyhow::Result<Self> {
@@ -342,6 +379,23 @@ impl RemoteNamespace {
             socket::SockProtocol::NetlinkRoute,
             socket::SockFlag::empty(),
         ).context("Failed to create socketpair")?;
+
+        let mut fuse_children = vec![];
+        let mut new_setup_mounts = vec![];
+        for mount in setup.mounts {
+            match &mount {
+                MountType::FuseOverlay { .. } => {
+                    let (generated_mounts, child) = mount.prepare_fuse_overlay().context("Preparing fuse overlayfs")?;
+                    fuse_children.push(child);
+                    new_setup_mounts.extend_from_slice(&generated_mounts);
+                    // std::thread::sleep(Duration::from_secs(100));
+
+                },
+                _ => new_setup_mounts.push(mount)
+            }
+        }
+        setup.mounts = new_setup_mounts;
+
 
         match unsafe { fork()? } {
             ForkResult::Parent {
@@ -368,6 +422,8 @@ impl RemoteNamespace {
                         namespace_child_pidfd,
                         remote_socket,
 
+                        overlayfs_mounts: fuse_children,
+
                         child: Pid::from_raw(pid as libc::pid_t),
                         child_pidfd: PidFD::open_from_fd(&fds[0])?,
                         child_stdin: stdin.map(|f| fds[f].try_clone().unwrap()),
@@ -385,6 +441,9 @@ impl RemoteNamespace {
                 }
             }
             ForkResult::Child => {
+
+                std::mem::forget(fuse_children); // Owned by main thread. We dont want to destroy on our side, so just forget about it.
+
                 // Unsafe to use `println!` (or `unwrap`) here. See Safety.
                 // write(std::io::stdout(), "Correct way to log stuff without crashing\n".as_bytes()).ok();
                 let socket = RpcSocket::new(sockets.1);
@@ -437,6 +496,7 @@ impl RemoteNamespace {
             ))?;
         Ok(())
     }
+
 }
 
 fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::Result<()> {

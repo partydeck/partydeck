@@ -266,8 +266,8 @@ impl Instance {
         }
 
         if launch_data.gamescope_proc.is_none() {
-            if let Some(launch_fail_msg) = self.launch_game(now).err() {
-                eprintln!("Gamescope launch failed: {}", launch_fail_msg);
+            if let Err(launch_fail_msg) = self.launch_game(now) {
+                eprintln!("Gamescope launch failed: {:?}", launch_fail_msg);
                 let Some(ref mut launch_data) = self.launch_data else {return InstanceLaunchedStatus::NotStarted;};
                 launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                 return InstanceLaunchedStatus::Failed;
@@ -400,7 +400,7 @@ impl Instance {
         InstanceLaunchedStatus::Ready
     }
 
-    pub fn launch_game(&mut self, now: Instant) -> Result<(), String> {
+    pub fn launch_game(&mut self, now: Instant) -> anyhow::Result<()> {
         launch_game_data(self, now)
     }
 

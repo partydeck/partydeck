@@ -50,7 +50,7 @@ pub fn file_dialog_relative(base_dir: &PathBuf) -> Result<PathBuf, Box<dyn Error
     }
 }
 
-pub fn copy_dir_recursive(src: &PathBuf, dest: &PathBuf) -> Result<(), Box<dyn Error>> {
+pub fn copy_dir_recursive(src: &PathBuf, dest: &PathBuf) -> anyhow::Result<()> {
     println!(
         "[partydeck] util::copy_dir_recursive - src: {}, dest: {}",
         src.display(),

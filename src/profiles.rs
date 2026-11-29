@@ -32,7 +32,7 @@ pub fn create_profile(name: &str) -> Result<(), std::io::Error> {
 }
 
 // Creates the "game save" folder for per-profile game data to go into
-pub fn create_profile_gamesave(name: &str, h: &Handler) -> Result<(), Box<dyn Error>> {
+pub fn create_profile_gamesave(name: &str, h: &Handler) -> anyhow::Result<()> {
     let uid = h.handler_dir_name();
     let path_prof = PATH_PARTY.join("profiles").join(name);
     let path_gamesave = path_prof.join("gamesaves").join(&uid);
@@ -48,7 +48,7 @@ pub fn create_profile_gamesave(name: &str, h: &Handler) -> Result<(), Box<dyn Er
     
     if let Some(appid) = h.steam_appid && h.use_goldberg {
         let path_exec = path_gamesave.join(&h.exec);
-        let path_execdir = path_exec.parent().ok_or_else(|| "couldn't get parent")?;
+        let path_execdir = path_exec.parent().ok_or_else(|| anyhow::anyhow!("couldn't get parent"))?;
         if !path_execdir.exists() {
             std::fs::create_dir_all(&path_execdir)?;
         }

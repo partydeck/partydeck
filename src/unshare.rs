@@ -1,12 +1,12 @@
 use std::{
     ffi::OsStr, fs::{self, File}, io::Write, os::{
-        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd}, unix::{net::UnixStream, process::CommandExt},
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd}, unix::{net::UnixStream},
     }, path::PathBuf, process::Command, time::Duration,
 };
 
 use anyhow::{Context, bail};
 use nix::{
-    cmsg_space, errno::Errno, fcntl::{AT_FDCWD, OFlag, openat}, libc::{self, SYS_capset}, mount::{MntFlags, MsFlags, mount, umount2}, poll, sched::{CloneFlags, unshare}, sys::{
+    cmsg_space, errno::Errno, fcntl::{AT_FDCWD, OFlag, openat}, libc::{self}, mount::{MntFlags, MsFlags, mount, umount2}, poll, sched::{CloneFlags, unshare}, sys::{
         signal,
         socket::{self, ControlMessage, ControlMessageOwned, recvmsg, sendmsg, socketpair},
         stat::{Mode, umask},
@@ -140,13 +140,17 @@ impl Drop for RpcSocket {
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum MountType {
-    // FuseOverlay is a overlay that is mounted outside of the container, where the fuse is closed upon this object being dropped.
-    // Both work and target must be on the same block device, so they are specified together here.
-    FuseOverlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work_intermediate_target: Option<(PathBuf, PathBuf)>},
-    Overlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>},
+pub enum MountOverlayType {
+    Temp,
+    Host(PathBuf),
+    Container(PathBuf),
+}
 
-    Bind {target: PathBuf, source: PathBuf, source_inside: bool},
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum MountType {
+    Overlay {target: PathBuf, upper: MountOverlayType, lower_dirs: Vec<MountOverlayType>},
+
+    Bind {target: PathBuf, source: PathBuf, source_inside: bool}, // maybe replace with MountOverlayType.
     Temp {target: PathBuf},
 
     MkDir {target: PathBuf, fail_if_exists: bool},
@@ -157,141 +161,85 @@ pub enum MountType {
     Unlink {target: PathBuf},
 }
 impl MountType {
-    fn prepare_fuse_overlay(&self) -> anyhow::Result<(Vec<Self>, AutoDieChild)> {
-        let Self::FuseOverlay { target, source, overlay, work_intermediate_target  } = self else {bail!("Not a fuse request!")};
-
-        let overlay_dir = if let 
-            Some(overlay_dir) = overlay.clone() {
-            overlay_dir
-        } else {
-            let overlay_dir = PathBuf::from(
-                "/tmp/PARTYDECK_TEMP_UNSHARE/"
-            ).join(format!("overlay-{}",fastrand::u64(..)));
-
-            fs::create_dir_all(&overlay_dir)?;
-
-            overlay_dir
-        };
-
-        let (work, intermediate_target) = &if let 
-            Some(work_intermediate_target) = work_intermediate_target.clone() {
-            work_intermediate_target
-        } else {
-            let work = PathBuf::from(
-                "/tmp/PARTYDECK_TEMP_UNSHARE/"
-            ).join(format!("work-{}",fastrand::u64(..)));
-
-            fs::create_dir_all(&work)?;
-
-
-            let intermediate_target = PathBuf::from(
-                "/tmp/PARTYDECK_TEMP_UNSHARE/"
-            ).join(format!("intermediate_target-{}",fastrand::u64(..)));
-
-            fs::create_dir_all(&intermediate_target)?;
-
-            (work, intermediate_target)
-        };
-
-
-        for path in [intermediate_target, source, work] {
-            let _ = fs::create_dir_all(
-                path,
-            );
-        }
-
-
-        let opts = format!(
-            "lowerdir={},upperdir={},workdir={},userxattr", 
-            source.canonicalize().context("Cannonicalizing source")?.to_string_lossy(),
-            overlay_dir.canonicalize().context("Cannonicalizing overlay_dir")?.to_string_lossy(),
-            work.canonicalize().context("Cannonicalizing work")?.to_string_lossy(),
-        );
-
-        let mut cmd = Command::new("fuse-overlayfs");
-        cmd.args(["-f", "-o", "auto_unmount", "-o", &opts]);
-        cmd.arg(&intermediate_target);
-
-
-        Ok((
-            vec![
-                Self::MkDir { target: target.clone(), fail_if_exists: false },
-                Self::Bind { target: target.clone(), source: intermediate_target.clone(), source_inside: false },
-            ],
-            AutoDieChild(cmd.spawn().context("Spawning fuse-overlayfs command")?)
-        ))
-    }
 
     pub fn execute(&self) -> anyhow::Result<()> {
         self.inner_execute().with_context(|| format!("While processing mount: {:?}", self))
     }
     fn inner_execute(&self) -> anyhow::Result<()> {
         match self {
-            MountType::FuseOverlay {..} => {
-                anyhow::bail!("FuseOverlay is not valid directly. Execute and replace before sending.");
-            }
-            MountType::Overlay {target, source, overlay} => {
+            MountType::Overlay {target, upper, lower_dirs} => {
+                let base_unshare = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/");
 
-                let work_temp_dir = PathBuf::from(
-                    "/tmp/PARTYDECK_TEMP_UNSHARE/"
-                ).join(format!("work-{}",fastrand::u64(..)));
+                // Always using temp dir we create. Avoids issues with overlay work dir not being in the correct place.
+                // Also fixes issues with fuse-overlayfs loopback problems.
+                let work_temp_dir = base_unshare.join(format!("overlay_work-{}",fastrand::u64(..)));
                 fs::create_dir_all(&work_temp_dir)?;
 
-
-                let overlay_intermediate_dir = PathBuf::from(
-                    "/tmp/PARTYDECK_TEMP_UNSHARE/"
-                ).join(format!("overlay_intermediate-{}",fastrand::u64(..)));
+                let overlay_intermediate_dir = base_unshare.join(format!("overlay_intermediate-{}",fastrand::u64(..)));
                 fs::create_dir_all(&overlay_intermediate_dir)?;
 
 
-                let overlay_dir = if let 
-                    Some(overlay_dir) = overlay.clone() {
-                    overlay_dir
-                } else {
-                    let overlay_dir = PathBuf::from(
-                        "/tmp/PARTYDECK_TEMP_UNSHARE/"
-                    ).join(format!("overlay-{}",fastrand::u64(..)));
+                let mut lower_dirs = lower_dirs.clone();
+                // Add a default if no provided
+                if lower_dirs.len() == 0 {lower_dirs.push(MountOverlayType::Temp);}
 
-                    fs::create_dir_all(&overlay_dir)?;
-
-                    overlay_dir
-                };
-
-
-                let lower_dir = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
-
-
-                for path in [target, &lower_dir, &work_temp_dir, &overlay_intermediate_dir] {
-                    let _ = fs::create_dir_all(
-                        path,
-                    );
+                let mut lowers_safe = vec![];
+                for lower in lower_dirs {
+                    let safe_path_created = base_unshare.join(format!("overlay_lower_safe-{}",fastrand::u64(..)));
+                    fs::create_dir_all(&safe_path_created)?;
+                    match lower.clone() {
+                        MountOverlayType::Temp => {},
+                        MountOverlayType::Host(source) => MountType::Bind { target: safe_path_created.clone(), source, source_inside: false }.execute()?,
+                        MountOverlayType::Container(source) => MountType::Bind { target: safe_path_created.clone(), source, source_inside: true }.execute()?,
+                    }
+                    lowers_safe.push(safe_path_created);
                 }
+
+                let overlays_safe_arg = lowers_safe
+                    .iter()
+                    .map(|dir| dir.canonicalize().map(|p| p.to_string_lossy().into_owned()))
+                    .collect::<std::io::Result<Vec<String>>>()?
+                    .join(":");
+
+
+                
+                let upper_safe = base_unshare.join(format!("overlay_upper_safe-{}",fastrand::u64(..)));
+                fs::create_dir_all(&upper_safe)?;
+                match upper.clone() {
+                    MountOverlayType::Temp => {},
+                    MountOverlayType::Host(source) => MountType::Bind { target: upper_safe.clone(), source, source_inside: false }.execute()?,
+                    MountOverlayType::Container(source) => MountType::Bind { target: upper_safe.clone(), source, source_inside: true }.execute()?,
+                }
+
                 
                 let opts = format!(
                     "lowerdir={},upperdir={},workdir={},userxattr", 
-                    lower_dir.canonicalize()?.to_string_lossy(),
-                    overlay_dir.canonicalize()?.to_string_lossy(),
+                    overlays_safe_arg,
+                    upper_safe.canonicalize()?.to_string_lossy(),
                     work_temp_dir.canonicalize()?.to_string_lossy(),
                 );
 
 
                 // Mount works, but only if we dont have circular refrence.
 
-                // mount(
-                //     NONE_STR,
-                //     target,
-                //     Some("overlay"),
-                //     MsFlags::empty(),
-                //     Some(OsStr::new(&opts)),
-                // ).context(format!("Failed to bind overlayfs {:?} - {}", target, opts))?;
+                if let Err(mnt_err) = mount(
+                    NONE_STR,
+                    &overlay_intermediate_dir,
+                    Some("overlay"),
+                    MsFlags::empty(),
+                    Some(OsStr::new(&opts)),
+                ).context(format!("Failed to bind overlayfs {:?} - {}", overlay_intermediate_dir, opts)) {
+                    eprintln!("Overlay mount direct failed! Trying fallback. - {:?}", mnt_err);
 
-                let mut cmd = Command::new("fuse-overlayfs");
-                cmd.args(["-o", &opts]);
-                cmd.arg(&overlay_intermediate_dir);
+                    let mut cmd = Command::new("fuse-overlayfs");
+                    cmd.args(["-o", &opts]);
+                    cmd.arg(&overlay_intermediate_dir);
 
-                if !cmd.status()?.success() {
-                    anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
+                    if !cmd.status()?.success() {
+                        anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
+                    }
                 }
+
 
                 MountType::Bind { target: target.clone(), source: overlay_intermediate_dir, source_inside: true }.execute()?;
             },
@@ -385,8 +333,6 @@ pub struct RemoteNamespace {
     namespace_child: Pid,
     namespace_child_pidfd: PidFD,
 
-    // Kept up here so when we drop the namespace, fuse gets closed.
-    overlayfs_mounts: Vec<AutoDieChild>,
 
     pub child: Pid,
     pub child_pidfd: PidFD,
@@ -406,21 +352,6 @@ impl RemoteNamespace {
             socket::SockFlag::empty(),
         ).context("Failed to create socketpair")?;
 
-        let mut fuse_children = vec![];
-        let mut new_setup_mounts = vec![];
-        for mount in setup.mounts {
-            match &mount {
-                MountType::FuseOverlay { .. } => {
-                    let (generated_mounts, child) = mount.prepare_fuse_overlay().context("Preparing fuse overlayfs")?;
-                    fuse_children.push(child);
-                    new_setup_mounts.extend_from_slice(&generated_mounts);
-                    // std::thread::sleep(Duration::from_secs(100));
-
-                },
-                _ => new_setup_mounts.push(mount)
-            }
-        }
-        setup.mounts = new_setup_mounts;
 
 
         match unsafe { fork()? } {
@@ -448,8 +379,6 @@ impl RemoteNamespace {
                         namespace_child_pidfd,
                         remote_socket,
 
-                        overlayfs_mounts: fuse_children,
-
                         child: Pid::from_raw(pid as libc::pid_t),
                         child_pidfd: PidFD::open_from_fd(&fds[0])?,
                         child_stdin: stdin.map(|f| fds[f].try_clone().unwrap()),
@@ -467,8 +396,6 @@ impl RemoteNamespace {
                 }
             }
             ForkResult::Child => {
-
-                std::mem::forget(fuse_children); // Owned by main thread. We dont want to destroy on our side, so just forget about it.
 
                 // Unsafe to use `println!` (or `unwrap`) here. See Safety.
                 // write(std::io::stdout(), "Correct way to log stuff without crashing\n".as_bytes()).ok();
@@ -520,6 +447,11 @@ impl RemoteNamespace {
             .send_message(RpcMessage::Mount(
                 MountType::Unlink { target: dev_input_base.clone() }
             ))?;
+        Ok(())
+    }
+
+    pub fn mount(&mut self, mnt: MountType) -> anyhow::Result<()> {
+        self.remote_socket.send_message(RpcMessage::Mount(mnt))?;
         Ok(())
     }
 

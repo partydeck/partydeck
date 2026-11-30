@@ -610,7 +610,7 @@ use crate::handler::{Handler, SDL2Override};
 use crate::paths::{BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
 use crate::profiles::create_profile_gamesave;
 use crate::session::{Instance, InstanceId, InstanceInputEvt};
-use crate::unshare::{MountType, NamespaceSetup, RemoteNamespace};
+use crate::unshare::{MountOverlayType, MountType, NamespaceSetup, RemoteNamespace};
 use crate::util::OsFmt;
 
 
@@ -956,19 +956,24 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
     let mut mounts = vec![];
 
+    
+    let mut path_lower_dirs = vec![MountOverlayType::Host(PathBuf::from(h.get_game_rootpath()?))];
 
-    // let game_root_path: PathBuf = h.get_game_rootpath().context("Getting game root path")?.into();
+    let overlay_path = h.path_handler.join("overlay");
+    if overlay_path.exists() {
+        path_lower_dirs.push(MountOverlayType::Host(overlay_path));
+    }
+
+
+    let gamename = h.handler_dir_name().to_string();
+    let path_prof = PATH_PARTY.join("profiles").join(&inst.profname);
+    let path_upperdir = path_prof.join("gamesaves").join(&gamename);
+
     mounts.push(
-        // MountType::FuseOverlay {
-        //     target: game_root_path.clone(),
-        //     source: game_root_path.clone(),
-        //     overlay: None,//Some(h.path_handler.join("overlay")),
-        //     work_intermediate_target: None,
-        // }
         MountType::Overlay { 
             target: gamedir.clone(),
-            source: gamedir.clone(),
-            overlay: Some("/home/david/Desktop/temp/work/OVL".into()),
+            upper: MountOverlayType::Host(path_upperdir),
+            lower_dirs: path_lower_dirs,
         }
     );
 

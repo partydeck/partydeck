@@ -957,7 +957,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
     let mut mounts = vec![];
 
 
-    let game_root_path: PathBuf = h.get_game_rootpath().context("Getting game root path")?.into();
+    // let game_root_path: PathBuf = h.get_game_rootpath().context("Getting game root path")?.into();
     mounts.push(
         // MountType::FuseOverlay {
         //     target: game_root_path.clone(),
@@ -966,19 +966,18 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         //     work_intermediate_target: None,
         // }
         MountType::Overlay { 
-            target: game_root_path.clone(),
-            source: game_root_path.clone(),
+            target: gamedir.clone(),
+            source: gamedir.clone(),
             overlay: Some("/home/david/Desktop/temp/work/OVL".into()),
-            work: "/home/david/Desktop/temp/work/WORK".into(),
         }
     );
 
     for (target, source) in bind_paths {
-        mounts.push(MountType::Bind { target, source });
+        mounts.push(MountType::Bind { target, source, source_inside: false});
     }
     for dev in used_dev_paths {
         mounts.push(MountType::MkFile { target: dev.clone(), fail_if_exists: false });
-        mounts.push(MountType::Bind { source: dev.clone(), target: dev.clone() });
+        mounts.push(MountType::Bind { source: dev.clone(), target: dev.clone(), source_inside: false });
     }
 
 

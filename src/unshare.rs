@@ -1,7 +1,6 @@
 use std::{
     ffi::OsStr, fs::{self, File}, io::Write, os::{
-        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
-        unix::net::UnixStream,
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd}, unix::{net::UnixStream, process::CommandExt},
     }, path::PathBuf, process::Command, time::Duration,
 };
 
@@ -145,9 +144,9 @@ pub enum MountType {
     // FuseOverlay is a overlay that is mounted outside of the container, where the fuse is closed upon this object being dropped.
     // Both work and target must be on the same block device, so they are specified together here.
     FuseOverlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work_intermediate_target: Option<(PathBuf, PathBuf)>},
-    Overlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>, work: PathBuf},
+    Overlay {target: PathBuf, source: PathBuf, overlay: Option<PathBuf>},
 
-    Bind {target: PathBuf, source: PathBuf},
+    Bind {target: PathBuf, source: PathBuf, source_inside: bool},
     Temp {target: PathBuf},
 
     MkDir {target: PathBuf, fail_if_exists: bool},
@@ -217,7 +216,7 @@ impl MountType {
         Ok((
             vec![
                 Self::MkDir { target: target.clone(), fail_if_exists: false },
-                Self::Bind { target: target.clone(), source: intermediate_target.clone() },
+                Self::Bind { target: target.clone(), source: intermediate_target.clone(), source_inside: false },
             ],
             AutoDieChild(cmd.spawn().context("Spawning fuse-overlayfs command")?)
         ))
@@ -231,7 +230,19 @@ impl MountType {
             MountType::FuseOverlay {..} => {
                 anyhow::bail!("FuseOverlay is not valid directly. Execute and replace before sending.");
             }
-            MountType::Overlay {target, source, overlay, work} => {
+            MountType::Overlay {target, source, overlay} => {
+
+                let work_temp_dir = PathBuf::from(
+                    "/tmp/PARTYDECK_TEMP_UNSHARE/"
+                ).join(format!("work-{}",fastrand::u64(..)));
+                fs::create_dir_all(&work_temp_dir)?;
+
+
+                let overlay_intermediate_dir = PathBuf::from(
+                    "/tmp/PARTYDECK_TEMP_UNSHARE/"
+                ).join(format!("overlay_intermediate-{}",fastrand::u64(..)));
+                fs::create_dir_all(&overlay_intermediate_dir)?;
+
 
                 let overlay_dir = if let 
                     Some(overlay_dir) = overlay.clone() {
@@ -250,7 +261,7 @@ impl MountType {
                 let lower_dir = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
 
 
-                for path in [target, &lower_dir, work] {
+                for path in [target, &lower_dir, &work_temp_dir, &overlay_intermediate_dir] {
                     let _ = fs::create_dir_all(
                         path,
                     );
@@ -260,22 +271,37 @@ impl MountType {
                     "lowerdir={},upperdir={},workdir={},userxattr", 
                     lower_dir.canonicalize()?.to_string_lossy(),
                     overlay_dir.canonicalize()?.to_string_lossy(),
-                    work.canonicalize()?.to_string_lossy(),
+                    work_temp_dir.canonicalize()?.to_string_lossy(),
                 );
 
 
                 // Mount works, but only if we dont have circular refrence.
-                mount(
-                    NONE_STR,
-                    target,
-                    Some("overlay"),
-                    MsFlags::empty(),
-                    Some(OsStr::new(&opts)),
-                ).context(format!("Failed to bind overlayfs {:?} - {}", target, opts))?;
-            },
-            MountType::Bind { target, source } => {
-                let source = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?);
 
+                // mount(
+                //     NONE_STR,
+                //     target,
+                //     Some("overlay"),
+                //     MsFlags::empty(),
+                //     Some(OsStr::new(&opts)),
+                // ).context(format!("Failed to bind overlayfs {:?} - {}", target, opts))?;
+
+                let mut cmd = Command::new("fuse-overlayfs");
+                cmd.args(["-o", &opts]);
+                cmd.arg(&overlay_intermediate_dir);
+
+                if !cmd.status()?.success() {
+                    anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
+                }
+
+                MountType::Bind { target: target.clone(), source: overlay_intermediate_dir, source_inside: true }.execute()?;
+            },
+            MountType::Bind { target, source, source_inside: bind_inside_container } => {
+
+                let source = if *bind_inside_container {
+                    PathBuf::from(source.canonicalize()?)
+                } else {
+                    PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?)
+                };
                 // println!("{:?} - {} - {:?}", source.clone(), source.exists(), std::fs::metadata(source.clone()));
                 mount(
                     Some(
@@ -479,7 +505,7 @@ impl RemoteNamespace {
             ))?;
         self.remote_socket
             .send_message(RpcMessage::Mount(
-                MountType::Bind { target: dev_input_base.clone(), source: dev_input_base }
+                MountType::Bind { target: dev_input_base.clone(), source: dev_input_base, source_inside: false}
             ))?;
 
         Ok(())
@@ -637,19 +663,25 @@ fn enter_new_namespace(setup: &NamespaceSetup) -> anyhow::Result<()> {
 
     cleanup_enter_roots()?;
 
+    unsafe {
+        cvt_libc_err(libc::prctl(
+            libc::PR_SET_PDEATHSIG, signal::SIGABRT,
+        ).into())?;
+    }
+
     give_all_caps()?;
 
 
 
     let mut mounts = vec![];
     if setup.default_partydeck_mounts {
-        mounts.push(MountType::Temp     { target: "/dev/input".into()                                               });
+        mounts.push(MountType::Temp     { target: "/dev/input".into()                                                                       });
 
-        mounts.push(MountType::MkDir    { target: "/dev/input/by-path".into(),  fail_if_exists: true                });
-        mounts.push(MountType::Bind     { target: "/dev/input/by-path".into(),  source: "/dev/input/by-path".into() });
+        mounts.push(MountType::MkDir    { target: "/dev/input/by-path".into(),  fail_if_exists: true                                        });
+        mounts.push(MountType::Bind     { target: "/dev/input/by-path".into(),  source: "/dev/input/by-path".into(), source_inside: false   });
         
-        mounts.push(MountType::MkDir    { target: "/dev/input/by-id".into(),    fail_if_exists: true                });
-        mounts.push(MountType::Bind     { target: "/dev/input/by-id".into(),    source: "/dev/input/by-id".into()   });
+        mounts.push(MountType::MkDir    { target: "/dev/input/by-id".into(),    fail_if_exists: true                                        });
+        mounts.push(MountType::Bind     { target: "/dev/input/by-id".into(),    source: "/dev/input/by-id".into(), source_inside: false     });
 
         // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hastle patching 
         // the out of scope wlroots "issue" that for some reason checks who owns this directory and refuses to launch
@@ -706,6 +738,21 @@ fn give_all_caps() -> anyhow::Result<()>  {
             &mut header,
             data.as_mut_ptr(),
         ))?;
+
+        // Set ambiant caps.
+        // This codeblock is AI generated 
+        let permitted = [data[0].permitted, data[1].permitted];
+        for i in 0..64 {
+            let is_set = if i < 32 {
+                (permitted[0] & (1 << i)) != 0
+            } else {
+                (permitted[1] & (1 << (i - 32))) != 0
+            };
+
+            if is_set {
+                libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_RAISE, i as libc::c_ulong, 0, 0);
+            }
+        }
     }
 
     Ok(())

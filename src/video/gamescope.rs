@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use evdev::{InputEvent, RelativeAxisCode};
@@ -51,6 +52,7 @@ pub struct GamescopeWaylandState {
 
     pub pipewire_node: Option<u32>,
     pub latest_output_size: Rect,
+    last_checked_output_size: Instant,
 
     // Warning, can hardlock if used in callback! I dont like this arc, but I will need to figure out later.
     event_queue: Arc<Mutex<wayland_client::EventQueue<GamescopeWaylandState>>>,
@@ -136,6 +138,7 @@ impl GamescopeWaylandState {
 
             pipewire_node: None,
             latest_output_size: Rect::ZERO,
+            last_checked_output_size: Instant::now(),
 
             event_queue: event_queue.clone(),
         };
@@ -157,6 +160,9 @@ impl GamescopeWaylandState {
     }
 
     pub fn get_size(&mut self) -> Result<(), String> {
+        if self.last_checked_output_size.elapsed() < Duration::from_secs(5) && self.latest_output_size.is_positive() {return Ok(());}
+        self.last_checked_output_size = Instant::now();
+
         let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
         input_interface.get_output_size();
         self.has_data_to_send = true;
@@ -241,6 +247,8 @@ impl GamescopeWaylandState {
         let event_queue = self.event_queue.clone();
         let mut locked_event_queue = event_queue.lock().map_err(|e| format!("Failed to lock event_queue: {e}"))?;
         locked_event_queue.roundtrip(self).map_err(|e| format!("Failed to process round trip: {e}"))?;
+        // locked_event_queue.dispatch_pending(self).map_err(|e| format!("Failed to dispatch round trip: {e}"))?;
+        // locked_event_queue.flush().map_err(|e| format!("Failed to process flush trip: {e}"))?;
 
         self.has_data_to_send = false;
         Ok(())

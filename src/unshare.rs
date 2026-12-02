@@ -148,7 +148,8 @@ pub enum MountOverlayType {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MountType {
-    Overlay {target: PathBuf, upper: MountOverlayType, lower_dirs: Vec<MountOverlayType>},
+    // to use kernel overlayfs system, you must specify a work dir on the same file system as your base.
+    Overlay {target: PathBuf, upper: MountOverlayType, lower_dirs: Vec<MountOverlayType>, work_temp_dir: Option<PathBuf>},
 
     Bind {target: PathBuf, source: PathBuf, source_inside: bool}, // maybe replace with MountOverlayType.
     Temp {target: PathBuf},
@@ -167,12 +168,17 @@ impl MountType {
     }
     fn inner_execute(&self) -> anyhow::Result<()> {
         match self {
-            MountType::Overlay {target, upper, lower_dirs} => {
+            MountType::Overlay {target, upper, lower_dirs, work_temp_dir} => {
                 let base_unshare = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/");
 
                 // Always using temp dir we create. Avoids issues with overlay work dir not being in the correct place.
                 // Also fixes issues with fuse-overlayfs loopback problems.
-                let work_temp_dir = base_unshare.join(format!("overlay_work-{}",fastrand::u64(..)));
+                // Only problem is that IF we use this, kernel overlayfs WILL NOT WORK. It knows the real file system before the bind mount.
+                // and will as a result fail to mount with the work directory error.
+                // to use kernel overlayfs system, you must specify a work dir on the same file system as your base.
+                let work_temp_dir = work_temp_dir.clone().unwrap_or(
+                    base_unshare.join(format!("overlay_work-{}",fastrand::u64(..)))
+                );
                 fs::create_dir_all(&work_temp_dir)?;
 
                 let overlay_intermediate_dir = base_unshare.join(format!("overlay_intermediate-{}",fastrand::u64(..)));

@@ -21,12 +21,15 @@ New features added (no particular order, non-exhaustive):
 Currently not all upstream changes are imported, feel free to add more, or convert upstream ones to this branch, and I will merge them.
 Just post in the commit that this is for the alpha.
 
-To compile, use then normal cargo commands as noted below, but make sure to have gamescope (f831a9d) in your path.
+To compile, use then normal cargo commands as noted below, but make sure to have gamescope (f831a9d) (https://github.com/partydeck/gamescope/tree/alpha-changes) in your path.
 
-For remote, please test against the public cloudflare host, or use your own via the docker file provided!
+For remote, please test against the public cloudflare host, or use your own via the docker file provided (github.com/partydeck/partydeck-remote) Use the URL in settings, and the little computer button in the top right of the launch screen. Clicking on connect will give you a 6 character code you can use on the base url (currently this is hosted for you on https://partydeck-remote.pages.dev/ if you dont change the setting). Enter the code there, to connect. 
 
 
 Tons of warnings are to be expected, but this version should compile, but not all features will work.
+
+
+Any help you may want with this version should be prefixed by providing the logs from the launch in question, from either the command output directly, or from /tmp/PARTYDECK_LOG.txt if you didn't run in a shell.
 
 
 > [!IMPORTANT]

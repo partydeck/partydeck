@@ -42,6 +42,8 @@ pub struct PartyConfig {
     pub pad_filter_type: PadFilterType,
     #[serde(default)]
     pub allow_multiple_instances_on_same_device: bool,
+    #[serde(default)]
+    pub auto_assign_profiles: bool,
     #[serde(default = "default_true")]
     pub profile_unique_dirs: bool,
     #[serde(default)]
@@ -64,6 +66,7 @@ impl Default for PartyConfig {
             vertical_two_player: false,
             pad_filter_type: PadFilterType::NoSteamInput,
             allow_multiple_instances_on_same_device: false,
+            auto_assign_profiles: false,
             profile_unique_dirs: true,
             disable_mount_gamedirs: false,
             check_for_updates: true,

@@ -345,10 +345,18 @@ impl PartyApp {
                             }
                         }
                         None => {
+                            let profile = match self.options.auto_assign_profiles {
+                                true => self
+                                    .profiles
+                                    .iter()
+                                    .find(|p| !self.is_profile_in_any_instance(p))
+                                    .cloned(),
+                                false => None,
+                            };
                             self.instances.push(Instance {
                                 devices: vec![i],
                                 profname: String::new(),
-                                profile: None,
+                                profile,
                                 monitor: 0,
                                 width: 0,
                                 height: 0,
@@ -420,6 +428,15 @@ impl PartyApp {
     fn is_device_in_any_instance(&self, dev: usize) -> bool {
         for instance in &self.instances {
             if instance.devices.contains(&dev) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_profile_in_any_instance(&self, profile: &str) -> bool {
+        for instance in &self.instances {
+            if instance.profile.as_deref() == Some(profile) {
                 return true;
             }
         }

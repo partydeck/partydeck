@@ -11,6 +11,7 @@ mod util;
 mod video;
 mod unshare;
 mod remote;
+mod log;
 
 use crate::app::*;
 use crate::handler::Handler;
@@ -19,8 +20,11 @@ use crate::paths::PATH_PARTY;
 use crate::profiles::remove_guest_profiles;
 use crate::util::*;
 use crate::video::egl::EglApi;
+use crate::log::init_logging_dup;
 
 fn main() -> eframe::Result {
+    let _ = init_logging_dup(std::path::PathBuf::from("/tmp/PARTYDECK_LOG.txt")); // TODO replace with rotating logs.
+
     let args: Vec<String> = std::env::args().collect();
 
     if args.iter().any(|arg| arg == "--help") {

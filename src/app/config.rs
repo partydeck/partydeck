@@ -19,7 +19,7 @@ fn default_true() -> bool {
 }
 
 fn default_websocket_server() -> String {
-    "localhost:8788".to_string()
+    "wss://partydeck-remote.pages.dev/websocket".to_string()
 }
 
 #[derive(Serialize, Deserialize, Clone)]

@@ -110,7 +110,7 @@ impl SettingsScreen {
             let remote_exchange_server_label = ui.label("Remote server:");
             let remote_exchange_server = ui.text_edit_singleline(&mut state.options.websocket_server);
             self.hint(remote_exchange_server.hovered() || remote_exchange_server_label.hovered(), 
-                "DEFAULT: locahost:8788\n\nContacted to get codes for remote streaming. Beta feature.\nWarning, server will get your IP, and connection timestamp.\nAll video data is sent directly to clients, but server could connect as well."
+                "DEFAULT: wss://partydeck-remote.pages.dev/websocket\n\nContacted to get codes for remote streaming. Beta feature.\nWarning, server will get your IP, and connection timestamp.\nAll video data is sent directly to clients, but server could connect as well."
             );
         });
 

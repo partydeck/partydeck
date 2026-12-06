@@ -166,8 +166,8 @@ pub enum MountType {
     MkFile {target: PathBuf, fail_if_exists: bool}, // Will only write if file not exists
     WriteFile {target: PathBuf, data: String, overwrite: bool, fail_if_exists: bool},
 
-    Unmount {target: PathBuf},
-    Unlink {target: PathBuf},
+    Unmount {target: PathBuf, fail: bool},
+    Unlink {target: PathBuf, fail: bool},
 }
 
 pub enum UnmountRefrence {
@@ -338,13 +338,17 @@ impl MountType {
                     },
                 }
             },
-            MountType::Unmount { target } => {
+            MountType::Unmount { target, fail } => {
                 if target.exists() {
-                    umount2(target, MntFlags::MNT_DETACH).context(format!("Failed to unmount device {:?}", target))?;
+                    if let Err(e) = umount2(target, MntFlags::MNT_DETACH).context(format!("Failed to unmount device {:?}", target)).context("Trying to unmount") && *fail {
+                        Err(e)?;
+                    }
                 }
             },
-            MountType::Unlink { target } => {
-                let _ = unlink(target); // I really dont care, this can fail, doesnt affect much.
+            MountType::Unlink { target, fail } => {
+                if let Err(e) = unlink(target).context("Trying to unlink.") && *fail {
+                    Err(e)?;
+                }
             },
         }
 
@@ -481,11 +485,11 @@ impl RemoteNamespace {
         let dev_input_base = PathBuf::from("/dev/input").join(event);
         self.remote_socket
             .send_message(RpcMessage::Mount(
-                MountType::Unmount { target: dev_input_base.clone() }
+                MountType::Unmount { target: dev_input_base.clone(), fail: false}
             ))?;
         self.remote_socket
             .send_message(RpcMessage::Mount(
-                MountType::Unlink { target: dev_input_base.clone() }
+                MountType::Unlink { target: dev_input_base.clone(), fail: false }
             ))?;
         Ok(())
     }

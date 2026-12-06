@@ -92,8 +92,8 @@ impl RemoteConnectionInner {
                             self_.status = WebsocketConnectionStatus::Connecting;
                         }
                         let mut url = url::Url::from_str(&url_connect_str).unwrap();
-                        url.set_scheme("ws").expect("Failed to set protocol");
-                        url.set_path("/websocket");
+                        // url.set_scheme("ws").expect("Failed to set protocol");
+                        // url.set_path("/websocket");
 
                         let duration = Duration::from_secs(15);
 

@@ -69,7 +69,7 @@ impl Screen for InstancesScreen {
 
                         if let Some(action) = match remote_state.status {
                             WebsocketConnectionStatus::Connected => Some(crate::remote::websocket::RemoteCommand::Disconnect),
-                            WebsocketConnectionStatus::Disconnected => Some(crate::remote::websocket::RemoteCommand::Connect),
+                            WebsocketConnectionStatus::Disconnected => Some(crate::remote::websocket::RemoteCommand::Connect(state.options.websocket_server.clone())),
                             WebsocketConnectionStatus::Connecting => None,
                             WebsocketConnectionStatus::Disconnecting => None,
                         } {

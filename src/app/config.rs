@@ -18,6 +18,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_websocket_server() -> String {
+    "localhost:8788".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct PartyConfig {
     #[serde(default = "default_true")]
@@ -38,6 +42,8 @@ pub struct PartyConfig {
     pub disable_mount_gamedirs: bool,
     #[serde(default)]
     pub check_for_updates: bool,
+    #[serde(default = "default_websocket_server")]
+    pub websocket_server: String,
 }
 
 impl Default for PartyConfig {
@@ -52,6 +58,7 @@ impl Default for PartyConfig {
             profile_unique_dirs: true,
             disable_mount_gamedirs: false,
             check_for_updates: true,
+            websocket_server: default_websocket_server()
         }
     }
 }

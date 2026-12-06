@@ -974,6 +974,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             target: gamedir.clone(),
             upper: MountOverlayType::Host(path_upperdir),
             lower_dirs: path_lower_dirs,
+            work_temp_dir: None,
         }
     );
 

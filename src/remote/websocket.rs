@@ -12,7 +12,7 @@ type WsType = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStre
 
 #[allow(unused)]
 pub enum RemoteCommand {
-    Connect,
+    Connect(String),
     Disconnect,
     // KickAll,
     Terminate,
@@ -86,12 +86,12 @@ impl RemoteConnectionInner {
             let mut disconnect_ws = false;
             select! {
                 msg = rec.recv() => match msg {
-                    Some(RemoteCommand::Connect) => {
+                    Some(RemoteCommand::Connect(url_connect_str)) => {
                         {
                             let mut self_ = self_arc.lock().unwrap();
                             self_.status = WebsocketConnectionStatus::Connecting;
                         }
-                        let mut url = url::Url::from_str("http://localhost:8788").unwrap();
+                        let mut url = url::Url::from_str(&url_connect_str).unwrap();
                         url.set_scheme("ws").expect("Failed to set protocol");
                         url.set_path("/websocket");
 

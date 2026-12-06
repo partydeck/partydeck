@@ -1,7 +1,7 @@
 use std::{
     ffi::OsStr, fs::{self, File}, io::Write, os::{
-        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd}, unix::{net::UnixStream},
-    }, path::PathBuf, process::Command, time::Duration,
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd}, unix::net::UnixStream,
+    }, path::PathBuf, process::Command, thread::sleep, time::Duration,
 };
 
 use anyhow::{Context, bail};
@@ -13,6 +13,14 @@ use nix::{
     }, unistd::{ForkResult, Pid, chdir, fchdir, fork, mkdir, pivot_root, unlink},
 };
 use serde::{Deserialize, Serialize};
+
+pub struct ReverseDropVec<T>(Vec<T>);
+impl<T> Drop for ReverseDropVec<T> {
+    fn drop(&mut self) {
+        while self.0.pop().is_some() {}
+    }
+}
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum RpcMessage {
@@ -161,12 +169,35 @@ pub enum MountType {
     Unmount {target: PathBuf},
     Unlink {target: PathBuf},
 }
-impl MountType {
 
-    pub fn execute(&self) -> anyhow::Result<()> {
+pub enum UnmountRefrence {
+    Unmount {target: PathBuf},
+    Unlink {target: PathBuf},
+    KillProcess {target: AutoDieChild},
+}
+impl Drop for UnmountRefrence {
+    fn drop(&mut self) {
+        match self {
+            UnmountRefrence::Unmount { target } => {
+                if target.exists() {
+                    let _ = umount2(target, MntFlags::MNT_DETACH | MntFlags::MNT_FORCE);
+                }
+            },
+            UnmountRefrence::Unlink { target } => {
+                let _ = unlink(target); // I really dont care, this can fail, doesnt affect much.
+            },
+            UnmountRefrence::KillProcess {target: _ } => {},
+        }
+        // todo!()
+    }
+}
+
+impl MountType {
+    pub fn execute(&self) -> anyhow::Result<Vec<UnmountRefrence>> {
         self.inner_execute().with_context(|| format!("While processing mount: {:?}", self))
     }
-    fn inner_execute(&self) -> anyhow::Result<()> {
+    fn inner_execute(&self) -> anyhow::Result<Vec<UnmountRefrence>> {
+        let mut response_mount = vec![];
         match self {
             MountType::Overlay {target, upper, lower_dirs, work_temp_dir} => {
                 let base_unshare = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/");
@@ -193,11 +224,11 @@ impl MountType {
                 for lower in lower_dirs {
                     let safe_path_created = base_unshare.join(format!("overlay_lower_safe-{}",fastrand::u64(..)));
                     fs::create_dir_all(&safe_path_created)?;
-                    match lower.clone() {
-                        MountOverlayType::Temp => {},
+                    response_mount.extend(match lower.clone() {
+                        MountOverlayType::Temp => vec![],
                         MountOverlayType::Host(source) => MountType::Bind { target: safe_path_created.clone(), source, source_inside: false }.execute()?,
                         MountOverlayType::Container(source) => MountType::Bind { target: safe_path_created.clone(), source, source_inside: true }.execute()?,
-                    }
+                    });
                     lowers_safe.push(safe_path_created);
                 }
 
@@ -211,11 +242,11 @@ impl MountType {
                 
                 let upper_safe = base_unshare.join(format!("overlay_upper_safe-{}",fastrand::u64(..)));
                 fs::create_dir_all(&upper_safe)?;
-                match upper.clone() {
-                    MountOverlayType::Temp => {},
+                response_mount.extend(match upper.clone() {
+                    MountOverlayType::Temp => vec![],
                     MountOverlayType::Host(source) => MountType::Bind { target: upper_safe.clone(), source, source_inside: false }.execute()?,
                     MountOverlayType::Container(source) => MountType::Bind { target: upper_safe.clone(), source, source_inside: true }.execute()?,
-                }
+                });
 
                 
                 let opts = format!(
@@ -241,13 +272,14 @@ impl MountType {
                     cmd.args(["-o", &opts]);
                     cmd.arg(&overlay_intermediate_dir);
 
+
                     if !cmd.status()?.success() {
                         anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
                     }
                 }
+                response_mount.push(UnmountRefrence::Unmount { target: overlay_intermediate_dir.clone() });
 
-
-                MountType::Bind { target: target.clone(), source: overlay_intermediate_dir, source_inside: true }.execute()?;
+                response_mount.extend(MountType::Bind { target: target.clone(), source: overlay_intermediate_dir, source_inside: true }.execute()?);
             },
             MountType::Bind { target, source, source_inside: bind_inside_container } => {
 
@@ -266,6 +298,7 @@ impl MountType {
                     MsFlags::MS_BIND | MsFlags::MS_SILENT,
                     None::<&OsStr>,
                 ).context(format!("Failed to bind mount device {:?}", target))?;
+                response_mount.push(UnmountRefrence::Unmount { target: target.clone() });
             },
             MountType::Temp { target } => {
                 mount(
@@ -302,7 +335,6 @@ impl MountType {
                     },
                     Err(e) => {
                         if *fail_if_exists {Err(e)?}
-                        return Ok(());
                     },
                 }
             },
@@ -316,7 +348,7 @@ impl MountType {
             },
         }
 
-        Ok(())
+        Ok(response_mount)
     }
 }
 
@@ -423,6 +455,8 @@ impl RemoteNamespace {
     }
 
     pub fn kill_ns(&mut self) -> anyhow::Result<()> {
+        self.remote_socket.send_message(RpcMessage::Closed)?;
+        sleep(Duration::from_millis(20));
         self.namespace_child_pidfd.signal(signal::Signal::SIGKILL)?;
         self.namespace_child_pidfd.wait()?;
 
@@ -464,7 +498,8 @@ impl RemoteNamespace {
 }
 
 fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::Result<()> {
-    enter_new_namespace(setup)?;
+    let mut mounts = ReverseDropVec(vec![]);
+    enter_new_namespace(setup, &mut mounts.0)?;
 
     let mut child = AutoDieChild(setup.cmd
         .spawn()
@@ -517,7 +552,7 @@ fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::Resu
                     return Ok(());
                 }
                 (RpcMessage::Mount(mount), _) => {
-                    mount.execute()?;
+                    mounts.0.extend(mount.execute()?);
                 }
                 _ => {
                     anyhow::bail!("Got sent some invalid command to container.");
@@ -566,7 +601,7 @@ fn mount_old_in_new_namespace() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn enter_new_namespace(setup: &NamespaceSetup) -> anyhow::Result<()> {
+fn enter_new_namespace(setup: &NamespaceSetup, mounts_drop: &mut Vec<UnmountRefrence>) -> anyhow::Result<()> {
     let old_uid = nix::unistd::getuid();
     let old_gid = nix::unistd::getgid();
 
@@ -630,7 +665,7 @@ fn enter_new_namespace(setup: &NamespaceSetup) -> anyhow::Result<()> {
     mounts.extend(setup.mounts.clone());
 
     for mount in mounts {
-        mount.execute()?;
+        mounts_drop.extend(mount.execute()?);
     }
 
     Ok(())

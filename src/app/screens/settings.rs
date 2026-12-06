@@ -107,6 +107,14 @@ impl SettingsScreen {
         self.hint(check_for_app_updates.hovered(), "DEFAULT: Enabled\n\nWARNING: CONTACTS GITHUB's SERVERS ON EVERY LAUNCH\nMakes partydeck check online for updates during each launch, and notifies user when available.");
 
         ui.horizontal(|ui| {
+            let remote_exchange_server_label = ui.label("Remote server:");
+            let remote_exchange_server = ui.text_edit_singleline(&mut state.options.websocket_server);
+            self.hint(remote_exchange_server.hovered() || remote_exchange_server_label.hovered(), 
+                "DEFAULT: locahost:8788\n\nContacted to get codes for remote streaming. Beta feature.\nWarning, server will get your IP, and connection timestamp.\nAll video data is sent directly to clients, but server could connect as well."
+            );
+        });
+
+        ui.horizontal(|ui| {
             let filter_label = ui.label("Controller filter");
             let r1 = ui.radio_value(
                 &mut state.options.pad_filter_type,

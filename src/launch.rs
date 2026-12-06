@@ -607,7 +607,7 @@ use anyhow::Context;
 
 use crate::app::{PadFilterType};
 use crate::handler::{Handler, SDL2Override};
-use crate::paths::{BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
+use crate::paths::{BIN_GSC_KBM, BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
 use crate::profiles::create_profile_gamesave;
 use crate::session::{Instance, InstanceId, InstanceInputEvt};
 use crate::unshare::{MountOverlayType, MountType, NamespaceSetup, RemoteNamespace};
@@ -708,7 +708,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
     let (ready_read, ready_write) = nix::unistd::pipe().context("Pipe creation error")?;
     
-    let mut cmd = Command::new("gamescope");
+    let mut cmd = Command::new(&*BIN_GSC_KBM);
     cmd.args(["-R", &format!("/proc/self/fd/{}", ready_write.as_raw_fd())]);
     
     cmd.args(["--composite-cursor", "--force-windows-fullscreen", "--nested-follow-window-scale", "1"]);

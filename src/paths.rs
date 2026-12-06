@@ -49,6 +49,17 @@ pub static BIN_GSC_KBM: LazyLock<PathBuf> = LazyLock::new(|| {
         return gsc_kbm;
     }
 
+    let mut bin = env::current_exe().unwrap().parent().unwrap().join("bin");
+    bin = bin.join("gamescope-kbm");
+    if bin.exists() {
+        return bin;
+    }
+
+    if let Some(gsc_kbm) = pathsearch::find_executable_in_path("gamescope") {
+        return gsc_kbm;
+    }
+
+    // REALLLY fallback. Shouldnt ever happen lol.
     let bin = env::current_exe().unwrap().parent().unwrap().join("bin");
-    bin.join("gamescope-kbm")
+    bin.join("gamescope")
 });

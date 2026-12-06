@@ -102,6 +102,7 @@ fn main() -> eframe::Result {
         cmd.arg("--height");
         cmd.arg(h.to_string());
         cmd.arg("--exit-with-session");
+        cmd.arg("--no-lockscreen");
         cmd.env("PARTYDECK_SCREEN_WIDTH", w.to_string());
         cmd.env("PARTYDECK_SCREEN_HEIGHT", h.to_string());
         let args_string = args

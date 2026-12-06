@@ -1,4 +1,35 @@
 > [!IMPORTANT]
+> ### ALPHA VERSION
+
+This is an alpha version of partydeck, adding a bunch of features that are not supported in mainline.
+Anything here is expected to break at any time.
+
+Please report errors on the matrix chat / github issues mentioning you are running this beta version.
+Prebuilt versions of alpha code is not provided at this time, feel free to compile and test, however instructions may change.
+
+Currently requires a custom version of gamescope, and not the one baseline partydeck requires due to new features.
+
+New features added (no particular order, non-exhaustive):
+- Reconnecting controllers
+- Remove streaming (see partydeck-remote companion project)
+- Temp logs
+- Diffrent launch process
+- Replacement for bwrap (custom unshare)
+- More I will add in a while :P
+
+
+Currently not all upstream changes are imported, feel free to add more, or convert upstream ones to this branch, and I will merge them.
+Just post in the commit that this is for the alpha.
+
+To compile, use then normal cargo commands as noted below, but make sure to have gamescope (f831a9d) in your path.
+
+For remote, please test against the public cloudflare host, or use your own via the docker file provided!
+
+
+Tons of warnings are to be expected, but this version should compile, but not all features will work.
+
+
+> [!IMPORTANT]
 > ### Partydeck continuation 
 > Partydeck development has moved to a new github orginization located at https://github.com/partydeck for the project to continue thanks to [@wunnr's](https://github.com/wunnr) help.
 > [@Blahkaey](https://github.com/blahkaey) and [@davidawesome02-backup](https://github.com/davidawesome02-backup) are currently maintaining partydeck and the related handlers.

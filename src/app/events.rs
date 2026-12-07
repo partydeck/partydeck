@@ -7,7 +7,6 @@ use super::state::AppState;
 use super::toasts::Severity;
 use crate::session::InstanceId;
 use crate::util::remove_trash;
-// use crate::video::gamescope::GamescopeConnection;
 
 /// Status feedback from background threads to the UI.
 pub enum AppEvent {

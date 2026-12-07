@@ -157,7 +157,7 @@ pub enum MountOverlayType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MountType {
     // to use kernel overlayfs system, you must specify a work dir on the same file system as your base.
-    Overlay {target: PathBuf, upper: MountOverlayType, lower_dirs: Vec<MountOverlayType>, work_temp_dir: Option<PathBuf>},
+    Overlay {target: PathBuf, upper: MountOverlayType, lower_dirs: Vec<MountOverlayType>, work_temp_dir: MountOverlayType},
 
     Bind {target: PathBuf, source: PathBuf, source_inside: bool}, // maybe replace with MountOverlayType.
     Temp {target: PathBuf},
@@ -207,10 +207,17 @@ impl MountType {
                 // Only problem is that IF we use this, kernel overlayfs WILL NOT WORK. It knows the real file system before the bind mount.
                 // and will as a result fail to mount with the work directory error.
                 // to use kernel overlayfs system, you must specify a work dir on the same file system as your base.
-                let work_temp_dir = work_temp_dir.clone().unwrap_or(
-                    base_unshare.join(format!("overlay_work-{}",fastrand::u64(..)))
-                );
-                fs::create_dir_all(&work_temp_dir)?;
+
+                let work_temp_dir_safe = base_unshare.join(format!("overlay_work-{}",fastrand::u64(..)));
+                fs::create_dir_all(&work_temp_dir_safe)?;
+                response_mount.extend(match work_temp_dir.clone() {
+                    MountOverlayType::Temp => vec![], // If used, kernel overlay WILL fail. fuse should work as a faillback here. Left for that reason.
+                    
+                    // Eventually this should be fixed to work, for now this doesnt, bind mount counts as a distinct mount point? Not sure.
+                    MountOverlayType::Host(source) => MountType::Bind { target: work_temp_dir_safe.clone(), source, source_inside: false }.execute()?,
+                    MountOverlayType::Container(source) => MountType::Bind { target: work_temp_dir_safe.clone(), source, source_inside: true }.execute()?,
+                });
+
 
                 let overlay_intermediate_dir = base_unshare.join(format!("overlay_intermediate-{}",fastrand::u64(..)));
                 fs::create_dir_all(&overlay_intermediate_dir)?;
@@ -253,7 +260,7 @@ impl MountType {
                     "lowerdir={},upperdir={},workdir={},userxattr", 
                     overlays_safe_arg,
                     upper_safe.canonicalize()?.to_string_lossy(),
-                    work_temp_dir.canonicalize()?.to_string_lossy(),
+                    work_temp_dir_safe.canonicalize()?.to_string_lossy(),
                 );
 
 

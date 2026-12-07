@@ -1,7 +1,7 @@
 use anyhow::Result;
 use nix::unistd::{dup, dup2_stderr, dup2_stdout, pipe, read};
 use std::{
-    fs::{File, OpenOptions}, io::{self, Read, Write}, os::fd::{AsFd, OwnedFd}, path::Path, sync::{Arc, Mutex}, thread,
+    fs::{File, OpenOptions}, io::{self, Write}, os::fd::{AsFd, OwnedFd}, path::Path, sync::{Arc, Mutex}, thread,
 };
 
 fn pump(
@@ -53,14 +53,14 @@ pub fn init_logging_dup(path: impl AsRef<Path>) -> Result<()> {
     drop(out_w);
     drop(err_w);
 
-    thread::spawn({
-        let log = Arc::clone(&log);
-        move || {
-            let _ = pump(out_r, out, log, b"Out: ");
-        }
-    });
+    let log_clone = Arc::clone(&log);
     thread::spawn(move || {
-        let _ = pump(err_r, err, log, b"Err: ");
+        let _ = pump(out_r, out, log_clone, b"Out: ");
+    });
+    
+    let log_clone = Arc::clone(&log);
+    thread::spawn(move || {
+        let _ = pump(err_r, err, log_clone, b"Err: ");
     });
 
 

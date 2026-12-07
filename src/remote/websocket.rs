@@ -91,10 +91,7 @@ impl RemoteConnectionInner {
                             let mut self_ = self_arc.lock().unwrap();
                             self_.status = WebsocketConnectionStatus::Connecting;
                         }
-                        let mut url = url::Url::from_str(&url_connect_str).unwrap();
-                        // url.set_scheme("ws").expect("Failed to set protocol");
-                        // url.set_path("/websocket");
-
+                        let url = url::Url::from_str(&url_connect_str).unwrap();
                         let duration = Duration::from_secs(15);
 
                         match tokio::time::timeout(duration, tokio_tungstenite::connect_async(url)).await {

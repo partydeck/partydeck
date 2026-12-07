@@ -172,7 +172,10 @@ pub fn launch_cmds(
         if h.sdl2_override != SDL2Override::No {
             let path_sdl = match h.sdl2_override {
                 SDL2Override::Srt => {
-                    PATH_STEAM.join("bin32/steam-runtime/usr/lib/i386-linux-gnu/libSDL2-2.0.so.0")
+                    let legacy = PATH_STEAM.join("bin32/steam-runtime/usr/lib/i386-linux-gnu/libSDL2-2.0.so.0");
+                    if legacy.is_file() { legacy } else {
+                        PATH_STEAM.join("ubuntu12_32/steam-runtime/usr/lib/i386-linux-gnu/libSDL2-2.0.so.0")
+                    }
                 }
                 SDL2Override::Sys => PathBuf::from("/usr/lib/libSDL2.so"),
                 _ => PathBuf::new(),

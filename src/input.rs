@@ -144,7 +144,14 @@ pub fn scan_input_devices(filter: &PadFilterType) -> Vec<InputDevice> {
     for dev in evdev::enumerate() {
         let enabled = match filter {
             PadFilterType::All => true,
-            PadFilterType::NoSteamInput => dev.1.input_id().vendor() != 0x28de,
+            PadFilterType::NoSteamInput => {
+                let virtual_device = dev.0.file_name()
+                    .and_then(|name| std::fs::canonicalize(
+                        std::path::Path::new("/sys/class/input").join(name).join("device")
+                    ).ok())
+                    .is_some_and(|path| path.starts_with("/sys/devices/virtual"));
+                dev.1.input_id().vendor() != 0x28de || !virtual_device
+            },
             PadFilterType::OnlySteamInput => dev.1.input_id().vendor() == 0x28de,
         };
 

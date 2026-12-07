@@ -325,6 +325,8 @@ pub fn launch_cmds(
             if game_subpath.is_file() {
                 cmd.args(["--bind", "/dev/null", &game_subpath.to_string_lossy()]);
             } else if game_subpath.is_dir() {
+                // clear_tmp removes the empty bind source after each session.
+                std::fs::create_dir_all(PATH_PARTY.join("tmp/null"))?;
                 cmd.args([
                     "--bind",
                     &PATH_PARTY.join("tmp/null").to_string_lossy(),

@@ -14,7 +14,7 @@ use crate::launch::launch_game_data;
 use crate::layout::{Layout, WindowPosition};
 use crate::monitor::Monitor;
 use crate::profiles::next_temp_name;
-use crate::unshare::{RemoteNamespace};
+use crate::unshare::RemoteNamespace;
 use crate::util::next_instance_color;
 use crate::video::egl::EglApi;
 use crate::video::gamescope::{GamescopeWaylandState, InstanceStreamView};

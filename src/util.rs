@@ -212,6 +212,7 @@ pub fn clear_tmp() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(feature = "update")]
 pub fn check_for_partydeck_update() -> Option<String> {
     let response = reqwest::blocking::Client::new()
         .get("https://api.github.com/repos/partydeck/partydeck/releases/latest")

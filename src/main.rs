@@ -10,8 +10,10 @@ mod session;
 mod util;
 mod video;
 mod unshare;
-mod remote;
 mod log;
+
+#[cfg(feature = "remote")]
+mod remote;
 
 use crate::app::*;
 use crate::handler::Handler;

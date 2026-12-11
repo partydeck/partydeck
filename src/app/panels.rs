@@ -48,10 +48,15 @@ pub fn top_panel(state: &mut AppState, tab: Option<NavTab>, ui: &mut Ui) {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
             ui.add(egui::Separator::default().vertical());
+
+            #[cfg(feature = "update")]
             let version_label = match state.options.check_for_updates {
                 true => concat!("v", env!("CARGO_PKG_VERSION")),
                 false => concat!("(Frozen) v", env!("CARGO_PKG_VERSION")),
             };
+            #[cfg(not(feature = "update"))]
+            let version_label = concat!("v", env!("CARGO_PKG_VERSION"));
+
             ui.hyperlink_to(version_label, "https://github.com/partydeck/partydeck/releases");
             ui.add(egui::Separator::default().vertical());
             ui.hyperlink_to("⮋", "https://drive.proton.me/urls/D9HBKM18YR#zG8XC8yVy9WL")

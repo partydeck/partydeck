@@ -100,12 +100,16 @@ impl SettingsScreen {
     }
 
     fn settings_general(&mut self, state: &mut AppState, ui: &mut Ui) {
-        let check_for_app_updates = ui.checkbox(
-            &mut state.options.check_for_updates,
-            "Check for partydeck updates",
-        );
-        self.hint(check_for_app_updates.hovered(), "DEFAULT: Enabled\n\nWARNING: CONTACTS GITHUB's SERVERS ON EVERY LAUNCH\nMakes partydeck check online for updates during each launch, and notifies user when available.");
-
+        #[cfg(feature = "update")]
+        {
+            let check_for_app_updates = ui.checkbox(
+                &mut state.options.check_for_updates,
+                "Check for partydeck updates",
+            );
+            self.hint(check_for_app_updates.hovered(), "DEFAULT: Enabled\n\nWARNING: CONTACTS GITHUB's SERVERS ON EVERY LAUNCH\nMakes partydeck check online for updates during each launch, and notifies user when available.");
+        }
+        
+        #[cfg(feature = "remote")]
         ui.horizontal(|ui| {
             let remote_exchange_server_label = ui.label("Remote server:");
             let remote_exchange_server = ui.text_edit_singleline(&mut state.options.websocket_server);

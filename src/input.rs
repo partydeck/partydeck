@@ -493,8 +493,9 @@ impl InputState {
                             if let Some(devnode) = event.devnode() {
                                 if let Ok(device) = Device::open(devnode) {
                                     // Ignore the virtual device we create, just a quick fix, may not be how we should do this.
-                                    use crate::remote::connection::PARTYDECK_REMOTE_DEV_NAME;
-                                    if device.name() == Some(PARTYDECK_REMOTE_DEV_NAME) {continue;}
+                                    #[cfg(feature = "remote")]
+                                    if device.name() == Some(crate::remote::connection::PARTYDECK_REMOTE_DEV_NAME) {continue;}
+                                    
 
                                     let _ = device.set_nonblocking(true);
 

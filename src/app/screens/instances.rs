@@ -8,8 +8,10 @@ use crate::app::state::AppState;
 use crate::input::{DeviceRefrence, DeviceType};
 use crate::layout::LayoutKind;
 use crate::profiles::{next_temp_name, scan_profiles};
-use crate::remote::websocket::WebsocketConnectionStatus;
 use crate::session::{Display, InstanceAction, InstanceId};
+
+#[cfg(feature = "remote")]
+use crate::remote::websocket::WebsocketConnectionStatus;
 
 pub struct InstancesScreen {
     edit_modal: Option<InstanceId>,
@@ -44,56 +46,59 @@ impl Screen for InstancesScreen {
                     .on_hover_text("Display controls");
 
                 // ui.toggle_value(&mut self.show_remote_popup, "\u{01F5A7}");
-                let button_response = ui.button("\u{01F5A7}");
-                egui::Popup::menu(&button_response)
-                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                    .align(egui::RectAlign {
-                        parent: egui::Align2::LEFT_BOTTOM,
-                        child: egui::Align2::CENTER_TOP,
-                    })
-                    .show(|ui| {
+                #[cfg(feature = "remote")]
+                {
+                    let button_response = ui.button("\u{01F5A7}");
+                    egui::Popup::menu(&button_response)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .align(egui::RectAlign {
+                            parent: egui::Align2::LEFT_BOTTOM,
+                            child: egui::Align2::CENTER_TOP,
+                        })
+                        .show(|ui| {
 
-                    let remote_state = state.remote_con.inner.lock().unwrap();
-                    ui.label("Remote connection");
-                    // todo position on side not full width?
-                    // todo hook up
+                        let remote_state = state.remote_con.inner.lock().unwrap();
+                        ui.label("Remote connection");
+                        // todo position on side not full width?
+                        // todo hook up
 
-                    let button_text = match remote_state.status {
-                        WebsocketConnectionStatus::Connected => "Disconnect",
-                        WebsocketConnectionStatus::Disconnected => "Connect",
-                        WebsocketConnectionStatus::Connecting => "Connecting...",
-                        WebsocketConnectionStatus::Disconnecting => "Disconnecting...",
-                    };
+                        let button_text = match remote_state.status {
+                            WebsocketConnectionStatus::Connected => "Disconnect",
+                            WebsocketConnectionStatus::Disconnected => "Connect",
+                            WebsocketConnectionStatus::Connecting => "Connecting...",
+                            WebsocketConnectionStatus::Disconnecting => "Disconnecting...",
+                        };
 
-                    if ui.button(button_text).clicked() {
+                        if ui.button(button_text).clicked() {
 
-                        if let Some(action) = match remote_state.status {
-                            WebsocketConnectionStatus::Connected => Some(crate::remote::websocket::RemoteCommand::Disconnect),
-                            WebsocketConnectionStatus::Disconnected => Some(crate::remote::websocket::RemoteCommand::Connect(state.options.websocket_server.clone())),
-                            WebsocketConnectionStatus::Connecting => None,
-                            WebsocketConnectionStatus::Disconnecting => None,
-                        } {
-                            let _ = state.remote_con.channel.send(action);
+                            if let Some(action) = match remote_state.status {
+                                WebsocketConnectionStatus::Connected => Some(crate::remote::websocket::RemoteCommand::Disconnect),
+                                WebsocketConnectionStatus::Disconnected => Some(crate::remote::websocket::RemoteCommand::Connect(state.options.websocket_server.clone())),
+                                WebsocketConnectionStatus::Connecting => None,
+                                WebsocketConnectionStatus::Disconnecting => None,
+                            } {
+                                let _ = state.remote_con.channel.send(action);
+                            }
+                            
+                        };
+
+                        if let Some(code) = &remote_state.code {
+                            ui.label(format!("Code: {code}", )); // Not connected, Connecting..., Current code: XXXXXX
                         }
-                        
-                    };
 
-                    if let Some(code) = &remote_state.code {
-                        ui.label(format!("Code: {code}", )); // Not connected, Connecting..., Current code: XXXXXX
-                    }
+                        let clients = remote_state.client_count.load(std::sync::atomic::Ordering::Relaxed);
+                        if clients > 0 {
+                            ui.label(format!("Clients: {clients}"));
 
-                    let clients = remote_state.client_count.load(std::sync::atomic::Ordering::Relaxed);
-                    if clients > 0 {
-                        ui.label(format!("Clients: {clients}"));
-
-                        // Todo make this work lol
-                        // if ui.button("Kick clients").clicked() {
-                        //     state.remote_con.channel.send(
-                        //         crate::remote::websocket::RemoteCommand::KickAll
-                        //     );
-                        // }
-                    }
-                })
+                            // Todo make this work lol
+                            // if ui.button("Kick clients").clicked() {
+                            //     state.remote_con.channel.send(
+                            //         crate::remote::websocket::RemoteCommand::KickAll
+                            //     );
+                            // }
+                        }
+                    })
+                }
             });
         });
 

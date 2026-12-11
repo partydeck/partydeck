@@ -9,12 +9,17 @@ use super::events::AppEventSender;
 use super::toasts::Toasts;
 use crate::handler::{Handler, scan_handlers};
 use crate::monitor::{Monitor, get_monitors_errorless};
-use crate::remote::websocket;
 use crate::session::{Session};
 use crate::video::egl::EglApi;
 use crate::video::pipewire::PipewireInstance;
 use crate::input;
+
+
+#[cfg(feature = "remote")]
+use crate::remote::websocket;
+#[cfg(feature = "remote")]
 use crate::remote::encoder;
+
 
 pub struct AppState {
     pub options: PartyConfig,
@@ -35,6 +40,7 @@ pub struct AppState {
 
     pub input_state: input::InputState,
 
+    #[cfg(feature = "remote")]
     pub remote_con: websocket::RemoteConnection,
 
     // pub encoder: encoder::EncoderRegistry
@@ -95,10 +101,12 @@ impl AppState {
             .inspect_err(|e| eprintln!("Failed to start pipewire thread: {e}"))
             .ok();
 
-        let encoder = encoder::EncoderRegistry::new(pipewire.as_ref().unwrap());
 
         let input_state = input::InputState::new(toasts.clone()).unwrap();
 
+        #[cfg(feature = "remote")]
+        let encoder = encoder::EncoderRegistry::new(pipewire.as_ref().unwrap());
+        #[cfg(feature = "remote")]
         let remote_con = websocket::RemoteConnection::new(Arc::new(Mutex::new(encoder)), ctx.clone(), toasts.clone()).unwrap();
         // remote_con.channel.send(websocket::RemoteCommand::Connect).unwrap(); // dont connect by deafult anymore.
 
@@ -114,6 +122,7 @@ impl AppState {
             egl,
             pipewire,
             input_state,
+            #[cfg(feature = "remote")]
             remote_con,
             // encoder
         }

@@ -7,8 +7,10 @@ use super::screens::{Panels, Screen};
 use super::state::AppState;
 use crate::handler::Handler;
 use crate::monitor::Monitor;
-use crate::util::check_for_partydeck_update;
 use crate::video::egl::EglApi;
+
+#[cfg(feature = "update")]
+use crate::util::check_for_partydeck_update;
 
 pub struct PartyApp {
     state: AppState,
@@ -31,6 +33,7 @@ impl PartyApp {
         let mut state = AppState::new(events.clone(), monitors, handler_lite, egl, ctx);
         let screen = state.mode.home_route().build(&mut state);
 
+        #[cfg(feature = "update")]
         if state.options.check_for_updates {
             std::thread::spawn(move || {
                 if let Some(version) = check_for_partydeck_update() {

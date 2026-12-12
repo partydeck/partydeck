@@ -1,5 +1,5 @@
 use crate::paths::{PATH_HOME, PATH_PARTY};
-use crate::video::pipewire::DmaBufFrame;
+use crate::audio_video::pipewire::DmaBufFrame;
 
 use bytes::Bytes;
 use eframe::egui::Color32;

@@ -14,7 +14,7 @@ use pipewire as pw;
 
 use super::egl::{EglApi, EglError, EglImage};
 
-use crate::video::pipewire::{DmaBufFrame, PipewireCommand, PipewireID, PipewireListener, PipewireStream};
+use crate::audio_video::pipewire::{DmaBufFrame, PipewireCommand, PipewireID, PipewireListener, PipewireVideoStream};
 
 /// Errors that can occur while constructing a [`PipewireVideo`].
 #[derive(Debug)]
@@ -204,7 +204,7 @@ pub struct PipewireVideo {
     #[allow(unused)]
     sender: pw::channel::Sender<PipewireCommand>,
     pub pw_refrence: PipewireListener,
-    streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+    streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
 }
 
 impl PipewireVideo {
@@ -212,7 +212,7 @@ impl PipewireVideo {
         egl: &Arc<EglApi>,
         target: PipewireID,
         sender: pw::channel::Sender<PipewireCommand>,
-        streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+        streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
         ctx: &egui::Context,
         viewport: egui::ViewportId,
     ) -> Result<Self, Error> {

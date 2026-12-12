@@ -8,9 +8,10 @@ mod paths;
 mod profiles;
 mod session;
 mod util;
-mod video;
+mod audio_video;
 mod unshare;
 mod log;
+// mod pipwire;
 
 #[cfg(feature = "remote")]
 mod remote;
@@ -21,7 +22,7 @@ use crate::monitor::{get_monitors_errorless, get_x11_dpi_scale};
 use crate::paths::PATH_PARTY;
 use crate::profiles::remove_guest_profiles;
 use crate::util::*;
-use crate::video::egl::EglApi;
+use crate::audio_video::egl::EglApi;
 use crate::log::init_logging_dup;
 
 fn main() -> eframe::Result {

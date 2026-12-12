@@ -1,14 +1,13 @@
 use std::{collections::HashMap, sync::{Arc, Mutex, RwLock, atomic::AtomicU64}, thread::JoinHandle};
 
-use pipewire::{self as pw, context::ContextRc, core::CoreRc, main_loop::MainLoopRc, stream::{StreamListener, StreamRc}};
+use pipewire::{self as pw, context::ContextRc, core::CoreRc, main_loop::MainLoopRc, stream::{StreamListener, StreamRc}, types::ObjectType};
 use pw::spa;
 use spa::pod::Pod;
-
-use crate::video::pipewire::PipewireCommand::Disconnect;
 
 static LISTENER_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub type PipewireID = u32;
+pub type PID = i32;
 
 pub struct PipewireListener {
     ch: pw::channel::Sender<PipewireCommand>,
@@ -32,11 +31,12 @@ impl PipewireListener {
 }
 impl Drop for PipewireListener {
     fn drop(&mut self) {
-        let _ = self.ch.send(Disconnect(self.listen_id, self.pw_id));
+        let _ = self.ch.send(PipewireCommand::Disconnect(self.listen_id, self.pw_id));
     }
 }
 
 pub enum PipewireCommand {
+    Move(PipewireID, PipewireID),
     ConnectVid(u64, PipewireID, PwCBtype),
     Disconnect(u64, PipewireID),
     Terminate
@@ -44,7 +44,9 @@ pub enum PipewireCommand {
 pub struct PipewireInstance {
     pub channel: pw::channel::Sender<PipewireCommand>,
     pub _thread: JoinHandle<()>,
-    pub streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+    pub video_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+    pub audio_streams: Arc<RwLock<HashMap<PipewireID, PipewireAudioStream>>>,
+    pub audio_sinks: Arc<RwLock<HashMap<PipewireID, PipewireAudioSink>>>,
 }
 
 
@@ -52,19 +54,23 @@ impl PipewireInstance {
     pub fn new() -> Result<Self, std::io::Error> {
         let (sender, receiver) = pw::channel::channel::<PipewireCommand>();
 
-        let streams = Arc::new(RwLock::new(HashMap::new()));
+        let video_streams = Arc::new(RwLock::new(HashMap::new()));
+        let audio_streams = Arc::new(RwLock::new(HashMap::new()));
+        let audio_sinks = Arc::new(RwLock::new(HashMap::new()));
 
-        let streams_clone = streams.clone();
+        let video_streams_clone = video_streams.clone();
+        let audio_streams_clone = audio_streams.clone();
+        let audio_sinks_clone = audio_sinks.clone();
 
         let thread = std::thread::Builder::new()
             .name("pipewire-thread".into())
             .spawn(move || {
-                if let Err(err) = pipewire_thread_inner(streams.clone(), receiver) {
+                if let Err(err) = pipewire_thread_inner(video_streams_clone, audio_streams_clone, audio_sinks_clone, receiver) {
                     eprintln!("Pipewire thread creation error: {err}");
                 }
             })?;
             
-        let new_instance = PipewireInstance { channel: sender, _thread: thread, streams: streams_clone };
+        let new_instance = PipewireInstance { channel: sender, _thread: thread, video_streams, audio_streams, audio_sinks };
 
         return Ok(new_instance)
     }
@@ -76,30 +82,175 @@ impl Drop for PipewireInstance {
     }
 }
 
-fn pipewire_thread_inner(streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>, receiver: pipewire::channel::Receiver<PipewireCommand>) -> Result<(), pw::Error> {
+fn pipewire_thread_inner(
+    video_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>, 
+    audio_streams: Arc<RwLock<HashMap<PipewireID, PipewireAudioStream>>>,
+    audio_sinks: Arc<RwLock<HashMap<PipewireID, PipewireAudioSink>>>,
+    receiver: pipewire::channel::Receiver<PipewireCommand>
+) -> Result<(), pw::Error> {
     pw::init();
+
 
     let mainloop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&mainloop, None)?;
     let core = context.connect_rc(None)?;
 
+    let pid_connections: Arc<RwLock<HashMap<PipewireID, PID>>> = Arc::new(RwLock::new(HashMap::new()));
+
+    let registry = core.get_registry_rc()?;
+
+    let default_metadata: Arc<RwLock<Option<pw::metadata::Metadata>>> = Arc::new(RwLock::new(None));
+    let metadata_for_registry = default_metadata.clone();
+
+    let audio_streams_clone = audio_streams.clone();
+    let audio_sinks_clone = audio_sinks.clone();
+    let audio_sinks_command_clone = audio_sinks.clone();
+
+    let registry_for_bind = registry.clone();
+    let event_listener = registry.add_listener_local().global(move |global| {
+        let Some(props) = global.props else {return};
+        match global.type_ {
+            ObjectType::Client => {
+                let Some(pid) = props.get("pipewire.sec.pid").and_then(|pid| pid.parse().ok()) else {return};
+                let Ok(mut pid_connections_lock) = pid_connections.write() else {
+                    eprintln!("Pipewire pid map poisoned!");
+                    return;
+                };
+                pid_connections_lock.insert(global.id, pid);
+            }
+            ObjectType::Node => {
+                match props.get("media.class") {
+                    Some("Stream/Output/Audio") => {
+                        let Ok(pid_connections_lock) = pid_connections.read() else {
+                            eprintln!("Pipewire pid map poisoned!");
+                            return;
+                        };
+                        let Ok(mut audio_streams_lock) = audio_streams.write() else {
+                            eprintln!("Pipewire streams map poisoned!");
+                            return;
+                        };
+
+                        
+                        audio_streams_lock.insert(global.id, PipewireAudioStream {
+                            id: global.id,
+                            pid: props.get("client.id").and_then(|id| id.parse().ok()).and_then(|id| pid_connections_lock.get(&id)).copied(),
+                            routed_to: None,
+                        });
+                    },
+                    Some("Audio/Sink") => {
+                        let Ok(mut audio_sinks_lock) = audio_sinks.write() else {
+                            eprintln!("Pipewire sinks map poisoned!");
+                            return;
+                        };
+
+                        let Some(name) = props.get("node.name") else {return};
+
+                        audio_sinks_lock.insert(global.id, PipewireAudioSink {
+                            id: global.id,
+                            name: name.to_string(),
+                        });
+                    },
+                    _ => {}
+                }
+            },
+            ObjectType::Link => {
+                let Ok(mut audio_streams_lock) = audio_streams.write() else {
+                    eprintln!("Pipewire streams map poisoned!");
+                    return;
+                };
+
+                let Some(from) = props.get("link.output.node").and_then(|id| id.parse().ok()) else {return};
+                let Some(to) = props.get("link.input.node").and_then(|id| id.parse().ok()) else {return};
+
+                let Some(modified_val) = audio_streams_lock.get_mut(&from) else {return};
+                modified_val.routed_to = Some((to, global.id));
+            },
+            ObjectType::Metadata => {
+                if props.get("metadata.name") == Some("default") {
+                    let Ok(mut metadata_for_registry_lock) = metadata_for_registry.write() else {
+                        eprintln!("Metadata registry poisoned!");
+                        return;
+                    };
+
+                    match registry_for_bind.bind(global) {
+                        Ok(metadata) => {
+                            *metadata_for_registry_lock = Some(metadata);
+                        }
+                        Err(err) => eprintln!("Failed to bind default metadata: {err}"),
+                    }
+                }
+            },
+            _ => {}
+        }
+    }).global_remove(move |global| {
+        let Ok(mut audio_streams_lock) = audio_streams_clone.write() else {
+            eprintln!("Pipewire streams map poisoned!");
+            return;
+        };
+        let Ok(mut audio_sinks_lock) = audio_sinks_clone.write() else {
+            eprintln!("Pipewire sinks map poisoned!");
+            return;
+        };
+        if audio_streams_lock.remove(&global).is_some() {return};
+        audio_streams_lock.iter_mut().for_each(|(_, st)| {
+            if let Some(routed_to) = st.routed_to && (routed_to.0 == global || routed_to.1 == global) {
+                st.routed_to = None;
+            }
+        });
+
+        if audio_sinks_lock.remove(&global).is_some() {return};
+    }).register();
+
+
     let loop_ref = mainloop.clone();
 
     // Keep them alive!
-    let listener_hashmap: RwLock<HashMap<PipewireID, (StreamListener<Arc<RwLock<PipewireStream>>>, StreamRc)>> = RwLock::new(HashMap::new());
+    let listener_hashmap: RwLock<HashMap<PipewireID, (StreamListener<Arc<RwLock<PipewireVideoStream>>>, StreamRc)>> = RwLock::new(HashMap::new());
+
+
 
     let _attached = receiver.attach(mainloop.loop_(), move |cmd| match cmd {
+        PipewireCommand::Move(stream_id, sink_id) => {
+            let sink_name = match audio_sinks_command_clone
+                .read()
+                .ok()
+                .and_then(|sinks| sinks.get(&sink_id).map(|sink| sink.name.clone()))
+            {
+                Some(name) => name,
+                None => {
+                    eprintln!("Unknown audio sink: {sink_id}");
+                    return;
+                }
+            };
+
+            let Ok(metadata) = default_metadata.read() else {
+                eprintln!("Metadata locked");
+                return
+            };
+
+            let Some(ref metadata_inside) = *metadata else {
+                eprintln!("Metadata not set yet");
+                return
+            };
+
+            metadata_inside.set_property(
+                stream_id,
+                "target.object",
+                Some("Spa:String"),
+                Some(&sink_name),
+            );
+        },
         PipewireCommand::ConnectVid(listen_id, pw_id, cb) => {
             println!("Connecting to pipewire stream: {pw_id}");
 
-            let Ok(mut streams_map) = streams.write() else {
+            let Ok(mut streams_map) = video_streams.write() else {
                 eprintln!("Connect: Pipewire response stream map poisoned!");
                 return;
             };
 
             if !streams_map.contains_key(&pw_id) {
                 let Ok(new_pw_obj) = 
-                    PipewireStream::new(pw_id, loop_ref.clone(), context.clone(), core.clone())
+                    PipewireVideoStream::new(pw_id, loop_ref.clone(), context.clone(), core.clone())
                     .inspect_err(|e| eprintln!("Error from pipewire connect: {e}")) else {return};
 
                 streams_map.insert(pw_id, new_pw_obj.0);
@@ -121,7 +272,7 @@ fn pipewire_thread_inner(streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<Pipe
                 return;
             };
 
-            let Ok(mut streams_map) = streams.write() else {
+            let Ok(mut streams_map) = video_streams.write() else {
                 eprintln!("Disconnect: Pipewire response stream map poisoned!");
                 return;
             };
@@ -172,8 +323,28 @@ fn pipewire_thread_inner(streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<Pipe
 
     mainloop.run();
 
+
+    drop(event_listener);
+
     Ok(())
 }
+
+
+// Audio code.
+
+#[derive(Debug, Clone)]
+pub struct PipewireAudioStream {
+    pub id: PipewireID,
+    pub pid: Option<PID>,
+    pub routed_to: Option<(PipewireID, u32)>, // Stores the link being used, so when its closed, we mark as none. 
+}
+#[derive(Debug, Clone)]
+pub struct PipewireAudioSink {
+    pub id: PipewireID,
+    pub name: String,
+}
+
+// Below is video only code.
 
 
 /// One imported DMA-BUF frame, as delivered by the process callback.
@@ -187,7 +358,7 @@ pub struct DmaBufFrame {
     pub stride: i32,
 }
 
-pub struct PipewireStream {
+pub struct PipewireVideoStream {
     pub id: PipewireID,
     pub streaming: bool,
 
@@ -198,13 +369,13 @@ pub struct PipewireStream {
     listeners: Arc<Mutex<HashMap<u64, PwCBtype>>>,
 }
 
-impl PipewireStream {
+impl PipewireVideoStream {
     fn new(
         pw_id_target: PipewireID,
         _mainloop: MainLoopRc,
         _context: ContextRc,
         core: CoreRc
-    ) -> Result<(Arc<RwLock<PipewireStream>>, (StreamListener<Arc<RwLock<PipewireStream>>>, StreamRc)), Box<dyn std::error::Error>> {
+    ) -> Result<(Arc<RwLock<PipewireVideoStream>>, (StreamListener<Arc<RwLock<PipewireVideoStream>>>, StreamRc)), Box<dyn std::error::Error>> {
         let stream = StreamRc::new(
             core,
             "gamescope-dmabuf-capture",
@@ -215,13 +386,14 @@ impl PipewireStream {
                 // Numeric fallback because this is all you currently have.
                 "node.target" => pw_id_target.to_string(),
 
+                "node.dont-move" => "true",
                 "node.dont-fallback" => "true",
                 "node.dont-reconnect" => "true",
             },
         )?;
 
         let new_stream_metadata = Arc::new(RwLock::new(
-            PipewireStream {
+            PipewireVideoStream {
                 id: pw_id_target,
                 streaming: false,
 

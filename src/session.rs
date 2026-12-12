@@ -16,9 +16,9 @@ use crate::monitor::Monitor;
 use crate::profiles::next_temp_name;
 use crate::unshare::RemoteNamespace;
 use crate::util::next_instance_color;
-use crate::video::egl::EglApi;
-use crate::video::gamescope::{GamescopeWaylandState, InstanceStreamView};
-use crate::video::pipewire::{PipewireCommand, PipewireID, PipewireInstance, PipewireStream};
+use crate::audio_video::egl::EglApi;
+use crate::audio_video::gamescope::{GamescopeWaylandState, InstanceStreamView};
+use crate::audio_video::pipewire::{PipewireCommand, PipewireID, PipewireInstance, PipewireVideoStream};
 use pipewire as pw;
 
 use std::time::{Duration, Instant};
@@ -55,7 +55,7 @@ pub struct InstanceLaunched {
 
     pub egl: Arc<EglApi>,
     pub pw_sender: pw::channel::Sender<PipewireCommand>,
-    pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+    pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
 
@@ -429,7 +429,7 @@ impl Instance {
 pub struct DisplayLaunched {
     pub egl: Arc<EglApi>,
     pub pw_sender: pw::channel::Sender<PipewireCommand>,
-    pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+    pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
 }
@@ -490,7 +490,7 @@ impl Display {
         let new_launch_data = DisplayLaunched {
             egl: egl,
             pw_sender: pw.channel.clone(),
-            pw_streams: pw.streams.clone(),
+            pw_streams: pw.video_streams.clone(),
             ctx: ui.ctx().clone(),
             viewport_id,
         };

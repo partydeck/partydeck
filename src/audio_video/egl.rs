@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use eframe::glow;
 
-use crate::video::pipewire::DmaBufFrame;
+use crate::audio_video::pipewire::DmaBufFrame;
 
 #[allow(dead_code)]
 mod sys {

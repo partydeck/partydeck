@@ -18,18 +18,18 @@ use wayland_client::protocol::wl_registry;
 use wayland_client::{Connection, Dispatch, Proxy};
 
 use super::egl::EglApi;
-use super::pipewire::{PipewireCommand, PipewireID, PipewireStream};
+use super::pipewire::{PipewireCommand, PipewireID, PipewireVideoStream};
 use super::video::PipewireVideo;
 
 mod gamescope_pipewire_wrapper {
     use wayland_client;
 
     pub mod __interfaces {
-        wayland_scanner::generate_interfaces!("./src/video/gamescope-pipewire.xml");
+        wayland_scanner::generate_interfaces!("./src/audio_video/gamescope-pipewire.xml");
     }
     use self::__interfaces::*;
 
-    wayland_scanner::generate_client_code!("./src/video/gamescope-pipewire.xml");
+    wayland_scanner::generate_client_code!("./src/audio_video/gamescope-pipewire.xml");
 }
 use gamescope_pipewire_wrapper::gamescope_pipewire::{self, GamescopePipewire};
 
@@ -37,11 +37,11 @@ mod gamescope_input_wrapper {
     use wayland_client;
 
     pub mod __interfaces {
-        wayland_scanner::generate_interfaces!("./src/video/gamescope-input.xml");
+        wayland_scanner::generate_interfaces!("./src/audio_video/gamescope-input.xml");
     }
     use self::__interfaces::*;
 
-    wayland_scanner::generate_client_code!("./src/video/gamescope-input.xml");
+    wayland_scanner::generate_client_code!("./src/audio_video/gamescope-input.xml");
 }
 use gamescope_input_wrapper::gamescope_input::{self, GamescopeInput};
 
@@ -273,7 +273,7 @@ impl InstanceStreamView {
         egl: &Arc<EglApi>,
         wayland_state: GamescopeWaylandState,
         sender: pw::channel::Sender<PipewireCommand>,
-        streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+        streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
         ctx: &egui::Context,
         viewport: egui::ViewportId,
     ) -> Result<Self, String> {

@@ -10,8 +10,8 @@ use super::toasts::Toasts;
 use crate::handler::{Handler, scan_handlers};
 use crate::monitor::{Monitor, get_monitors_errorless};
 use crate::session::{Session};
-use crate::video::egl::EglApi;
-use crate::video::pipewire::PipewireInstance;
+use crate::audio_video::egl::EglApi;
+use crate::audio_video::pipewire::PipewireInstance;
 use crate::input;
 
 

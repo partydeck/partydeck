@@ -13,8 +13,8 @@ use std::{
     time::Duration,
 };
 
-use crate::video::pipewire::{
-    DmaBufFrame, PipewireID, PipewireInstance, PipewireListener, PipewireStream,
+use crate::audio_video::pipewire::{
+    DmaBufFrame, PipewireID, PipewireInstance, PipewireListener, PipewireVideoStream,
 };
 use anyhow::{Context as _, Result};
 use ffmpeg_next::{codec, dictionary, ffi, format::Pixel, frame, rational::Rational};
@@ -57,11 +57,11 @@ struct EncoderInner {
 }
 
 
-use crate::video::pipewire::PipewireCommand;
+use crate::audio_video::pipewire::PipewireCommand;
 
 pub struct EncoderRegistry {
     pw_channel: Sender<PipewireCommand>,
-    pw_streams: Arc<RwLock<HashMap<u32, Arc<RwLock<PipewireStream>>>>>,
+    pw_streams: Arc<RwLock<HashMap<u32, Arc<RwLock<PipewireVideoStream>>>>>,
     encoders: Arc<Mutex<HashMap<PipewireID, EncoderInner>>>,
 }
 
@@ -69,7 +69,7 @@ impl EncoderRegistry {
     pub fn new(pipewire: &PipewireInstance) -> Self {
         Self {
             pw_channel: pipewire.channel.clone(),
-            pw_streams: pipewire.streams.clone(),
+            pw_streams: pipewire.video_streams.clone(),
             encoders: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -153,7 +153,7 @@ impl Drop for EncoderReference {
 /// Encoder thread: receives frame notifications, reads latest frame from stream, encodes to H.264.
 /// Runs on a dedicated thread to avoid blocking PipeWire or WebRTC.
 fn encoder_thread_inner(
-    streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireStream>>>>>,
+    streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
     pw_id: PipewireID,
     frame_rx: mpsc::Receiver<()>,
     callbacks: Arc<Mutex<HashMap<u64, EncoderCallback>>>,

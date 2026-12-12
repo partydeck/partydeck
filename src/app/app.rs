@@ -7,7 +7,7 @@ use super::screens::{Panels, Screen};
 use super::state::AppState;
 use crate::handler::Handler;
 use crate::monitor::Monitor;
-use crate::video::egl::EglApi;
+use crate::audio_video::egl::EglApi;
 
 #[cfg(feature = "update")]
 use crate::util::check_for_partydeck_update;

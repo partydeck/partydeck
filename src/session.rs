@@ -101,6 +101,7 @@ pub struct Instance {
     pub id: InstanceId,
     pub devices: Vec<DeviceRefrence>,
     pub profname: String,
+    pub audio_device: Option<String>,
     pub color: Color32,
     pub inst_handler_settings: InstanceSpecificHandler,
 
@@ -592,6 +593,7 @@ impl Session {
         display.instances.push(Instance {
             id,
             devices: Vec::new(),
+            audio_device: None,
             profname,
             color,
             inst_handler_settings: InstanceSpecificHandler{},

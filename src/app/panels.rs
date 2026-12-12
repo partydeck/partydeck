@@ -6,7 +6,7 @@ use crate::app::state::{AppState, Mode};
 use crate::app::toasts::Severity;
 use crate::handler::{Handler, import_pd2};
 use crate::input::DeviceType;
-use crate::util::open_dir;
+use crate::util::{open_dir, string_clip_len};
 
 pub fn top_panel(state: &mut AppState, tab: Option<NavTab>, ui: &mut Ui) {
     ui.horizontal(|ui| {
@@ -115,7 +115,7 @@ impl LeftPanel {
                             .corner_radius(2),
                     );
 
-                    let btn = ui.selectable_value(selected, i, handler.display_clamp());
+                    let btn = ui.selectable_value(selected, i, string_clip_len(handler.display(), 25));
                     if btn.has_focus() {
                         btn.scroll_to_me(None);
                     }

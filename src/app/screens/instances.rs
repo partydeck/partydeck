@@ -12,6 +12,7 @@ use crate::session::{Display, InstanceAction, InstanceId};
 
 #[cfg(feature = "remote")]
 use crate::remote::websocket::WebsocketConnectionStatus;
+use crate::util::string_clip_len;
 
 pub struct InstancesScreen {
     edit_modal: Option<InstanceId>,
@@ -343,6 +344,31 @@ impl InstancesScreen {
             ui.horizontal(|ui| {
                 ui.label("Outline color:");
                 ui.color_edit_button_srgba(&mut instance.color);
+            });
+
+            ui.separator();
+
+            ui.horizontal(|ui| {
+                ui.label("Audio output:");
+                let mut profile_choice = instance.audio_device.clone();
+                egui::ComboBox::from_id_salt("setup_audio_choice")
+                    .selected_text(
+                        string_clip_len(
+                            &*profile_choice.clone().unwrap_or("Default".to_string()), 
+                            25
+                        )
+                    )
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut profile_choice, None, "Default");
+                        ui.separator();
+                        let Some(ref pw) = state.pipewire else {return};
+                        let Ok(sinks) = pw.audio_sinks.read() else {return};
+                        for sink in sinks.iter() {
+                            ui.selectable_value(&mut profile_choice, Some(sink.1.description.clone()), &sink.1.description);
+                        }
+                    });
+
+                instance.audio_device = profile_choice;
             });
 
             ui.separator();

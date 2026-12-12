@@ -36,7 +36,7 @@ impl Drop for PipewireListener {
 }
 
 pub enum PipewireCommand {
-    Move(PipewireID, PipewireID),
+    Move(PipewireID, Option<PipewireID>), // May change to Option<String> instead, because I cant use the ID directly anyway.
     ConnectVid(u64, PipewireID, PwCBtype),
     Disconnect(u64, PipewireID),
     Terminate
@@ -144,10 +144,12 @@ fn pipewire_thread_inner(
                         };
 
                         let Some(name) = props.get("node.name") else {return};
+                        let Some(description) = props.get("node.description") else {return};
 
                         audio_sinks_lock.insert(global.id, PipewireAudioSink {
                             id: global.id,
                             name: name.to_string(),
+                            description: description.to_string(),
                         });
                     },
                     _ => {}
@@ -210,7 +212,28 @@ fn pipewire_thread_inner(
 
 
     let _attached = receiver.attach(mainloop.loop_(), move |cmd| match cmd {
-        PipewireCommand::Move(stream_id, sink_id) => {
+        PipewireCommand::Move(stream_id, sink_id_opt) => {
+
+            let Ok(metadata) = default_metadata.read() else {
+                eprintln!("Metadata locked");
+                return
+            };
+
+            let Some(ref metadata_inside) = *metadata else {
+                eprintln!("Metadata not set yet");
+                return
+            };
+
+            let Some(sink_id) = sink_id_opt else {
+                metadata_inside.set_property(
+                    stream_id,
+                    "target.object",
+                    None,
+                    None,
+                );
+                return;
+            };
+
             let sink_name = match audio_sinks_command_clone
                 .read()
                 .ok()
@@ -221,16 +244,6 @@ fn pipewire_thread_inner(
                     eprintln!("Unknown audio sink: {sink_id}");
                     return;
                 }
-            };
-
-            let Ok(metadata) = default_metadata.read() else {
-                eprintln!("Metadata locked");
-                return
-            };
-
-            let Some(ref metadata_inside) = *metadata else {
-                eprintln!("Metadata not set yet");
-                return
             };
 
             metadata_inside.set_property(
@@ -342,6 +355,7 @@ pub struct PipewireAudioStream {
 pub struct PipewireAudioSink {
     pub id: PipewireID,
     pub name: String,
+    pub description: String,
 }
 
 // Below is video only code.

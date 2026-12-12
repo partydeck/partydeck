@@ -473,3 +473,14 @@ pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
 
     Ok(Bytes::from(jpeg))
 }
+
+pub fn string_clip_len<'a>(str: impl Into<&'a str>, len: usize) -> String {
+    let str = str.into();
+    let len = len.into();
+    if str.len() > len {
+        let out = format!("{}...", &str[..len.saturating_sub(3)]); //22
+        out.clone()
+    } else {
+        str.to_string()
+    }
+}

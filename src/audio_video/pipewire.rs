@@ -36,6 +36,7 @@ impl Drop for PipewireListener {
 }
 
 pub enum PipewireCommand {
+    SetAudioCallback(Option<PwCBtype>),
     Move(PipewireID, Option<PipewireID>), // May change to Option<String> instead, because I cant use the ID directly anyway.
     ConnectVid(u64, PipewireID, PwCBtype),
     Disconnect(u64, PipewireID),
@@ -95,9 +96,13 @@ fn pipewire_thread_inner(
     let context = pw::context::ContextRc::new(&mainloop, None)?;
     let core = context.connect_rc(None)?;
 
+    let audio_callback: Arc<Mutex<Option<PwCBtype>>> = Arc::new(Mutex::new(None));
+    let audio_callback_for_bind = audio_callback.clone();
+
     let pid_connections: Arc<RwLock<HashMap<PipewireID, PID>>> = Arc::new(RwLock::new(HashMap::new()));
 
     let registry = core.get_registry_rc()?;
+    let registry_for_bind = registry.clone();
 
     let default_metadata: Arc<RwLock<Option<pw::metadata::Metadata>>> = Arc::new(RwLock::new(None));
     let metadata_for_registry = default_metadata.clone();
@@ -106,9 +111,20 @@ fn pipewire_thread_inner(
     let audio_sinks_clone = audio_sinks.clone();
     let audio_sinks_command_clone = audio_sinks.clone();
 
-    let registry_for_bind = registry.clone();
     let event_listener = registry.add_listener_local().global(move |global| {
         let Some(props) = global.props else {return};
+        
+        let try_audio_cb = || {
+            if let Ok(mut audio_callback_lock) = audio_callback_for_bind.lock() {
+                if let Some(cb) = &mut *audio_callback_lock {
+                    cb();
+                }
+            } else {
+                eprintln!("Audio callback poisoned!");
+            };
+        };
+        
+        
         match global.type_ {
             ObjectType::Client => {
                 let Some(pid) = props.get("pipewire.sec.pid").and_then(|pid| pid.parse().ok()) else {return};
@@ -136,6 +152,8 @@ fn pipewire_thread_inner(
                             pid: props.get("client.id").and_then(|id| id.parse().ok()).and_then(|id| pid_connections_lock.get(&id)).copied(),
                             routed_to: None,
                         });
+
+                        try_audio_cb();
                     },
                     Some("Audio/Sink") => {
                         let Ok(mut audio_sinks_lock) = audio_sinks.write() else {
@@ -151,6 +169,8 @@ fn pipewire_thread_inner(
                             name: name.to_string(),
                             description: description.to_string(),
                         });
+
+                        try_audio_cb();
                     },
                     _ => {}
                 }
@@ -166,6 +186,8 @@ fn pipewire_thread_inner(
 
                 let Some(modified_val) = audio_streams_lock.get_mut(&from) else {return};
                 modified_val.routed_to = Some((to, global.id));
+                
+                try_audio_cb();
             },
             ObjectType::Metadata => {
                 if props.get("metadata.name") == Some("default") {
@@ -212,6 +234,13 @@ fn pipewire_thread_inner(
 
 
     let _attached = receiver.attach(mainloop.loop_(), move |cmd| match cmd {
+        PipewireCommand::SetAudioCallback(cb) => {
+            if let Ok(mut cb_cur) = audio_callback.lock() {
+                *cb_cur = cb;
+            } else {
+                eprintln!("Callback locked");
+            }
+        }
         PipewireCommand::Move(stream_id, sink_id_opt) => {
 
             let Ok(metadata) = default_metadata.read() else {

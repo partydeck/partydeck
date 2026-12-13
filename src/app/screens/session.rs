@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -6,6 +7,7 @@ use eframe::egui;
 use crate::app::screens::Screen;
 use crate::app::state::AppState;
 use crate::app::toasts::Toasts;
+use crate::audio_video::pipewire::PipewireCommand;
 use crate::handler::Handler;
 use crate::session::Session;
 
@@ -87,6 +89,43 @@ impl Screen for SessionScreen {
                 },
             );
         }
+
+
+        // Move audio devices, I shouldn't have this code here probably, but it works.
+        if 
+            let Some(pw) = &state.pipewire && 
+            let Ok(streams) = pw.audio_streams.read() &&
+            let Ok(sinks) = pw.audio_sinks.read() 
+        {
+            let mut sinks_by_discription = HashMap::new();
+            for sink in sinks.values() {
+                sinks_by_discription.insert(sink.description.clone(), sink.id);
+            }
+
+            'stream_break: for stream in streams.values() {
+                let Some(stream_pid) = stream.pid else {continue};
+                
+                for display in &session_data.displays {
+                    for inst in &display.instances {
+                        let Some(ld) = &inst.launch_data else {continue};
+                        let Some(ns) = &ld.gamescope_proc else {continue};
+                        if matches!(ns.0.is_pid_inside_container(stream_pid), Ok(true)) {
+                            let target_route = inst.audio_device.as_ref().and_then(|dev| sinks_by_discription.get(dev).cloned());
+                            if
+                                target_route != None &&
+                                target_route != stream.routed_to.map(|route| route.0)
+                            {
+                                let _ = pw.channel.send(PipewireCommand::Move(stream.id, target_route));
+                                // println!("Moved pw channel!");
+                            }
+                            break 'stream_break;
+                        }
+                    }
+                }
+            }
+        }
+
+
 
         if !has_alive_session {
             let mut input_state = state.input_state.inner();

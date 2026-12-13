@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use eframe::egui;
+use eframe::egui::{self, ViewportId};
 use std::sync::Mutex;
 
 use super::config::{PartyConfig, load_cfg};
@@ -11,7 +11,7 @@ use crate::handler::{Handler, scan_handlers};
 use crate::monitor::{Monitor, get_monitors_errorless};
 use crate::session::{Session};
 use crate::audio_video::egl::EglApi;
-use crate::audio_video::pipewire::PipewireInstance;
+use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
 use crate::input;
 
 
@@ -100,6 +100,14 @@ impl AppState {
         let pipewire = PipewireInstance::new()
             .inspect_err(|e| eprintln!("Failed to start pipewire thread: {e}"))
             .ok();
+
+        if let Some(pw) = &pipewire {
+            let ctx_clone = ctx.clone();
+            // Without this, audio channel movement will take a while.
+            let _ = pw.channel.send(PipewireCommand::SetAudioCallback(Some(Box::new(move || {
+                ctx_clone.request_repaint_once_for(ViewportId::ROOT);
+            }))));
+        }
 
 
         let input_state = input::InputState::new(toasts.clone()).unwrap();

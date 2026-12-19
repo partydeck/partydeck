@@ -28,7 +28,7 @@ type WsType =
 pub enum RemoteCommand {
     Connect(String),
     Disconnect,
-    // KickAll,
+    KickAll,
     Terminate,
 }
 
@@ -160,10 +160,12 @@ impl RemoteConnectionInner {
                     Some(RemoteCommand::Terminate) => {
                         return Ok(());
                     },
-                    // Some(RemoteCommand::KickAll) => {
-                    //     let mut self_ = self_arc.lock().unwrap();
-                    //     self_.clients.drain();
-                    // }
+                    Some(RemoteCommand::KickAll) => {
+                        let mut self_ = self_arc.lock().unwrap();
+                        for client in self_.clients.drain() {
+                            let _ = client.1.lock().unwrap().stop_signal.send_timeout((), Duration::from_secs(1)).await;
+                        }
+                    }
                     None => {},
                 },
                 ws_msg = async {if let Some(ref mut ws) = ws {ws.next().await} else {std::future::pending().await}} => {

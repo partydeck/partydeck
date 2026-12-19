@@ -95,12 +95,11 @@ impl Screen for InstancesScreen {
                             if clients > 0 {
                                 ui.label(format!("Clients: {clients}"));
 
-                                // Todo make this work lol
-                                // if ui.button("Kick clients").clicked() {
-                                //     state.remote_con.channel.send(
-                                //         crate::remote::websocket::RemoteCommand::KickAll
-                                //     );
-                                // }
+                                if ui.button("Kick clients").clicked() {
+                                    let _ = state.remote_con.channel.send(
+                                        crate::remote::websocket::RemoteCommand::KickAll
+                                    );
+                                }
                             }
                         })
                 }

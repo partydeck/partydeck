@@ -22,7 +22,7 @@ use rtc::{
         },
     },
 };
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::{mpsc::{self, UnboundedSender}, oneshot};
 use webrtc::{
     data_channel::{DataChannel, DataChannelEvent},
     media_stream::track_local::{TrackLocal, static_sample::TrackLocalStaticSample},
@@ -298,6 +298,7 @@ pub struct RemoteClient {
     #[allow(unused)]
     id: String,
     pub con_inner: Arc<Mutex<RemoteConnectionInner>>,
+    pub stop_signal: mpsc::Sender<()>,
 }
 impl RemoteClient {
     pub fn new(
@@ -310,10 +311,13 @@ impl RemoteClient {
         toasts: toasts::Toasts,
         client_count: Arc<AtomicU64>,
     ) -> Arc<Mutex<Self>> {
+        let stop_signal_channel = mpsc::channel(1);
+
         let ret_self = Arc::new(Mutex::new(Self {
             connected: false,
             id: id.clone(),
             con_inner,
+            stop_signal: stop_signal_channel.0,
         }));
         let self_arc = ret_self.clone();
         let self_arc_copy = ret_self.clone();
@@ -328,6 +332,7 @@ impl RemoteClient {
                 encoder,
                 egui_ctx,
                 toasts.clone(),
+                stop_signal_channel.1
             )
             .await
             .map_err(|e| {
@@ -354,6 +359,7 @@ impl RemoteClient {
         encoder: Arc<Mutex<EncoderRegistry>>,
         egui_ctx: egui::Context,
         toasts: toasts::Toasts,
+        stop_signal: mpsc::Receiver<()>,
     ) -> anyhow::Result<()> {
         let (done_tx, mut done_rx) = webrtc::runtime::channel::<RTCPeerConnectionState>(1);
         let (gather_complete_tx, mut gather_complete_rx) = webrtc::runtime::channel(1);
@@ -445,6 +451,7 @@ impl RemoteClient {
             encoder,
             video_packet_tx,
             &egui_ctx,
+            stop_signal,
         )
         .await
         .context("Main message processing loop")?; // Not sure if this is a good idea being fully ran 24/7 but IDRC
@@ -461,6 +468,7 @@ impl RemoteClient {
         encoder: Arc<Mutex<EncoderRegistry>>,
         video_packet_tx: UnboundedSender<Bytes>,
         egui_ctx: &egui::Context,
+        mut stop_signal: mpsc::Receiver<()>
     ) -> anyhow::Result<()> {
         let mut opt_uinput_dev = BindableVirtualDevice::new()
             .await
@@ -480,7 +488,8 @@ impl RemoteClient {
                         if matches!(msg_type, Some(RTCPeerConnectionState::Connected)) {continue;}
                         None
                     },
-                    data_channel_msg = dc.poll() => data_channel_msg
+                    data_channel_msg = dc.poll() => data_channel_msg,
+                    _ = stop_signal.recv() => None
                 }
             };
 

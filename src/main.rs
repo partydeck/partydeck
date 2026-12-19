@@ -3,7 +3,6 @@ mod handler;
 mod input;
 mod launch;
 mod layout;
-mod monitor;
 mod paths;
 mod profiles;
 mod session;
@@ -11,14 +10,16 @@ mod util;
 mod audio_video;
 mod unshare;
 mod log;
-// mod pipwire;
 
 #[cfg(feature = "remote")]
 mod remote;
 
+use eframe::egui::{self, FontData, FontInsert, InsertFontFamily};
+use eframe::egui_glow::GlutinApiPreference;
+use winit::monitor::MonitorHandle;
+
 use crate::app::*;
 use crate::handler::Handler;
-use crate::monitor::{get_monitors_errorless, get_x11_dpi_scale};
 use crate::paths::PATH_PARTY;
 use crate::profiles::remove_guest_profiles;
 use crate::util::*;
@@ -33,18 +34,6 @@ fn main() -> eframe::Result {
     if args.iter().any(|arg| arg == "--help") {
         println!("{}", USAGE_TEXT);
         std::process::exit(0);
-    }
-
-    let monitors = get_monitors_errorless();
-
-    println!("[partydeck] Monitors detected:");
-    for monitor in &monitors {
-        println!(
-            "[partydeck] {} ({}x{})",
-            monitor.name(),
-            monitor.width(),
-            monitor.height()
-        );
     }
 
     let mut exec = String::new();
@@ -88,12 +77,7 @@ fn main() -> eframe::Result {
     remove_guest_profiles().unwrap();
     clear_tmp().unwrap();
 
-    let scrheight = monitors[0].height();
 
-    let scale = match fullscreen {
-        true => scrheight as f32 / 560.0 / get_x11_dpi_scale(),
-        false => 1.3,
-    };
 
     let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
         .iter()
@@ -111,9 +95,10 @@ fn main() -> eframe::Result {
         renderer: eframe::Renderer::Glow,
         glow_options: eframe::egui_glow::GlowConfiguration {
             vsync: !wayland,
-            api_preference: eframe::egui_glow::ApiPreference::PreferEgl,
+            api_preference: GlutinApiPreference::PreferEgl,
             ..Default::default()
         },
+        clipboard_shortcuts: false,
         ..Default::default()
     };
 
@@ -123,6 +108,47 @@ fn main() -> eframe::Result {
         "PartyDeck",
         options,
         Box::new(|cc| {
+
+            // Hacky, but they removed this code, so I had to add it.
+            cc.egui_ctx.add_font(FontInsert::new("EMOJI_ICON", FontData::from_static(epaint_default_fonts::EMOJI_ICON), vec![
+                InsertFontFamily {
+                    family: egui::FontFamily::Proportional,
+                    priority: egui::epaint::text::FontPriority::Lowest,
+                },
+                InsertFontFamily {
+                    family: egui::FontFamily::Monospace,
+                    priority: egui::epaint::text::FontPriority::Lowest,
+                },
+            ]));
+            cc.egui_ctx.add_font(FontInsert::new("NOTO_EMOJI_REGULAR", FontData::from_static(epaint_default_fonts::NOTO_EMOJI_REGULAR), vec![
+                InsertFontFamily {
+                    family: egui::FontFamily::Proportional,
+                    priority: egui::epaint::text::FontPriority::Lowest,
+                },
+                InsertFontFamily {
+                    family: egui::FontFamily::Monospace,
+                    priority: egui::epaint::text::FontPriority::Lowest,
+                },
+            ]));
+            // cc.egui_ctx.font
+            // cc.egui_ctx.add_font(epaint_default_fonts::EMOJI_ICON);
+            // cc.egui_ctx.add_font(epaint_default_fonts::NOTO_EMOJI_REGULAR);
+
+            // From egui_winit
+            // pub fn screen_size_in_pixels(window: &Window) -> egui::Vec2 {
+            // pub fn pixels_per_point(egui_ctx: &egui::Context, window: &Window) -> f32 {
+
+            let winit_window = cc.winit_window().unwrap();
+
+            println!("{:?}", winit_window.available_monitors().collect::<Vec<MonitorHandle>>());
+
+            let scale = match fullscreen {
+                true => winit_window.outer_size().height as f64 / 560.0 / winit_window.scale_factor(),
+                false => 1.3,
+            } as f32;
+
+    
+
             // This gives us image support:
             egui_extras::install_image_loaders(&cc.egui_ctx);
             cc.egui_ctx.set_zoom_factor(scale);
@@ -139,7 +165,7 @@ fn main() -> eframe::Result {
 
             Ok(Box::<PartyApp>::new(PartyApp::new(
                 cc.egui_ctx.clone(),
-                monitors.clone(),
+                winit_window.clone(),
                 handler_lite,
                 fullscreen,
                 egl,

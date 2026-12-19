@@ -211,7 +211,8 @@ impl InstancesScreen {
                 .corner_radius(2)
                 .show(ui, |ui| {
                     let monitor = &state.monitors[state.session.selected_display().monitor_idx];
-                    let target_res = (monitor.width(), monitor.height());
+                    let monitor_res = monitor.size();//.to_logical(monitor.scale_factor()); // TODO check if we should be using logical.
+                    let target_res = (monitor_res.width, monitor_res.height);
                     let aspect_ratio = target_res.0 as f32 / target_res.1 as f32;
                     let height = (ui.available_width() / aspect_ratio).min(ui.available_height());
                     let width = height * aspect_ratio;
@@ -279,10 +280,10 @@ impl InstancesScreen {
                 ui.label("🖵");
                 let mut monitor = state.session.selected_display().monitor_idx;
                 egui::ComboBox::from_id_salt("setup_display_monitor")
-                    .selected_text(state.monitors[monitor].name())
+                    .selected_text(state.monitors[monitor].name().unwrap_or("Unknown".to_owned()))
                     .show_ui(ui, |ui| {
                         for (i, m) in state.monitors.iter().enumerate() {
-                            ui.selectable_value(&mut monitor, i, m.name());
+                            ui.selectable_value(&mut monitor, i, m.name().unwrap_or("Unknown".to_owned()));
                         }
                     });
                 state.session.selected_display_mut().monitor_idx = monitor;

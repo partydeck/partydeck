@@ -1,12 +1,11 @@
 use std::sync::{Arc, mpsc};
-use eframe::egui;
+use eframe::egui::{self, Modifiers};
 
 use super::events::{AppEvent, AppEventSender};
 use super::panels;
 use super::screens::{Panels, Screen};
 use super::state::AppState;
 use crate::handler::Handler;
-use crate::monitor::Monitor;
 use crate::audio_video::egl::EglApi;
 
 #[cfg(feature = "update")]
@@ -18,19 +17,19 @@ pub struct PartyApp {
     left_panel: panels::LeftPanel,
     events_rx: mpsc::Receiver<AppEvent>,
     launched_fullscreen: bool,
-    pinned_monitor: Option<String>,
+    pinned_monitor: Option<usize>,
 }
 
 impl PartyApp {
     pub fn new(
         ctx: egui::Context,
-        monitors: Vec<Monitor>,
+        winit_window: Arc<winit::window::Window>,
         handler_lite: Option<Handler>,
         fullscreen: bool,
         egl: Arc<EglApi>,
     ) -> Self {
         let (events, events_rx) = AppEventSender::channel(ctx.clone());
-        let mut state = AppState::new(events.clone(), monitors, handler_lite, egl, ctx);
+        let mut state = AppState::new(events.clone(), winit_window, handler_lite, egl, ctx);
         let screen = state.mode.home_route().build(&mut state);
 
         #[cfg(feature = "update")]
@@ -58,27 +57,18 @@ impl eframe::App for PartyApp {
         if !raw_input.focused {
             return;
         }
-
-        // egui swallows Ctrl+C into a Copy event before it reaches keys_down,
-        // so re-insert the key press for forwarding into game instances.
-        if self.screen.should_capture_ctrl_c() {
-            let mut i = 0;
-            while i < raw_input.events.len() {
-                if matches!(raw_input.events[i], egui::Event::Copy) {
-                    raw_input.events.insert(
-                        i + 1,
-                        egui::Event::Key {
-                            key: egui::Key::C,
-                            physical_key: None,
-                            pressed: true,
-                            repeat: false,
-                            modifiers: raw_input.modifiers,
-                        },
-                    );
-                    i += 1;
-                }
-                i += 1;
-            }
+        
+        if !self.screen.should_capture_ctrl_c() {
+            raw_input.events.iter_mut().for_each(|evt|{
+                let egui::Event::Key { key, physical_key, pressed, repeat, modifiers } = evt else {return};
+                if !modifiers.command_only() {return};
+                match key {
+                    egui::Key::X => drop(std::mem::replace(evt, egui::Event::Copy)),
+                    egui::Key::C => drop(std::mem::replace(evt, egui::Event::Copy)),
+                    egui::Key::V => drop(std::mem::replace(evt, egui::Event::Copy)),
+                    _ => {}
+                };
+            });
         }
         //TODO Add a better gamepad handling system
     }
@@ -95,7 +85,7 @@ impl eframe::App for PartyApp {
             let pin = self.screen.pinned_monitor();
             if pin != self.pinned_monitor {
                 match &pin {
-                    Some(name) => ctx.send_viewport_cmd(egui::ViewportCommand::SetMonitorName(name.clone())),
+                    Some(idx) => ctx.send_viewport_cmd(egui::ViewportCommand::SetMonitor(*idx)),
                     None => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.launched_fullscreen)),
                 }
                 self.pinned_monitor = pin;

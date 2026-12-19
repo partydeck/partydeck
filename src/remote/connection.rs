@@ -114,8 +114,9 @@ pub async fn handle_remote_message(
                 } else {
                     // Handle mouse and keyboard input or just drop it internally at this point. This lets the main system handle anything else.
                     instance_data.1.lock().unwrap().push(InstanceInputEvt::InputEvt(constructed_event));
-                    // instance_data.
-                    egui_ctx.request_repaint_once_for(instance_data.3);
+
+                    
+                    egui_ctx.request_repaint_after_for(Duration::from_nanos(1), instance_data.3);
                 }
             }
 

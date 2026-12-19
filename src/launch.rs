@@ -98,10 +98,9 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         let viewport_id = launch_data.viewport_id.clone();
         if dev_is_kbm {
             dev.set_input_callback(&mut input_state, Some(Box::new(move |input_events| {
-                // println!("Held device pressed: {:#?}", input_events);
                 input_events_clone.lock().unwrap().extend(input_events.iter().map(|f| InstanceInputEvt::InputEvt(f.clone())));
-                // ui
-                ctx.request_repaint_once_for(viewport_id);
+        
+                ctx.request_repaint_after_for(Duration::from_nanos(1), viewport_id);
             })));
         }
     }
@@ -416,7 +415,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
                         InstanceInputEvt::RemoveDev(path)
                     }
                 );
-                ctx.request_repaint_once_for(viewport_id);
+                ctx.request_repaint_after_for(Duration::from_nanos(1), viewport_id);
             };
         })));
     }

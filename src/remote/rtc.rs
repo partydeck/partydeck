@@ -1,4 +1,4 @@
-use std::{sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
 
 use anyhow::Context;
 use eframe::egui::{self, ViewportId};
@@ -75,7 +75,7 @@ async fn create_h264_video_track<P: PeerConnection + ?Sized>(
         rtcp_feedback: vec![],
     };
 
-    let track = Arc::new(TrackLocalStaticSample::new(MediaStreamTrack::new(
+    let track = Arc::new(TrackLocalStaticSample::new(Instant::now(), MediaStreamTrack::new(
         stream_id.to_owned(),
         format!("partydeck-video-{ssrc}"),
         "gamescope-capture".to_owned(),
@@ -128,8 +128,7 @@ async fn writer_task(
         let sample = Sample {
             data: data,
             duration: Duration::from_millis(33), // ~30fps - doesnt matter at all.
-            timestamp: rtc::shared::time::SystemInstant::now(),
-            ..Default::default()
+            ..Sample::new(Instant::now())
         };
 
         let result = video

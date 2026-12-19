@@ -6,13 +6,13 @@ use std::sync::{Arc, RwLock, Mutex};
 
 use eframe::egui::{self, Color32};
 use evdev::InputEvent;
+use winit::monitor::MonitorHandle;
 
 use crate::app::PartyConfig;
 use crate::handler::Handler;
 use crate::input::{DeviceRefrence, InputStateInner};
 use crate::launch::launch_game_data;
 use crate::layout::{Layout, WindowPosition};
-use crate::monitor::Monitor;
 use crate::profiles::next_temp_name;
 use crate::unshare::RemoteNamespace;
 use crate::util::next_instance_color;
@@ -483,7 +483,7 @@ impl Display {
         viewport_id: egui::ViewportId, 
         egl: Arc<EglApi>, 
         pw: &PipewireInstance, 
-        mon: Monitor, 
+        mon: MonitorHandle, 
         input_handler: Arc<Mutex<InputStateInner>>,
         handler: Handler,
         party_conf: PartyConfig,
@@ -496,7 +496,8 @@ impl Display {
             viewport_id,
         };
 
-        let layout = self.window_positions(mon.width(), mon.height());
+        let mon_size = mon.size();
+        let layout = self.window_positions(mon_size.width, mon_size.height);
 
         self.instances.iter_mut().zip(layout).for_each(|(inst, position)| inst.start_instance(
             next_timeout, 

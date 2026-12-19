@@ -80,7 +80,7 @@ impl Screen for SessionScreen {
                 egui::ViewportId::from_hash_of(&title),
                 egui::ViewportBuilder::default()
                     .with_title(title)
-                    .with_monitor_name(state.monitors[display.monitor_idx].name())
+                    .with_monitor(display.monitor_idx)
                     .with_fullscreen(true),
                 move |ui, _class| {
                     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {

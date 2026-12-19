@@ -1,6 +1,8 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::{self, ViewportId};
+use winit::monitor::MonitorHandle;
 use std::sync::Mutex;
 
 use super::config::{PartyConfig, load_cfg};
@@ -8,7 +10,6 @@ use super::screens::Route;
 use super::events::AppEventSender;
 use super::toasts::Toasts;
 use crate::handler::{Handler, scan_handlers};
-use crate::monitor::{Monitor, get_monitors_errorless};
 use crate::session::{Session};
 use crate::audio_video::egl::EglApi;
 use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
@@ -24,7 +25,9 @@ use crate::remote::encoder;
 pub struct AppState {
     pub options: PartyConfig,
 
-    pub monitors: Vec<Monitor>,
+    pub winit_window: Arc<winit::window::Window>,
+
+    pub monitors: Vec<MonitorHandle>,
     pub profiles: Vec<String>,
 
     pub session: Session,
@@ -81,7 +84,7 @@ impl Mode {
 impl AppState {
     pub fn new(
         events: AppEventSender,
-        monitors: Vec<Monitor>,
+        winit_window: Arc<winit::window::Window>,
         handler_lite: Option<Handler>,
         egl: Arc<EglApi>,
         ctx: egui::Context,
@@ -105,7 +108,7 @@ impl AppState {
             let ctx_clone = ctx.clone();
             // Without this, audio channel movement will take a while.
             let _ = pw.channel.send(PipewireCommand::SetAudioCallback(Some(Box::new(move || {
-                ctx_clone.request_repaint_once_for(ViewportId::ROOT);
+                ctx_clone.request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
             }))));
         }
 
@@ -118,9 +121,12 @@ impl AppState {
         let remote_con = websocket::RemoteConnection::new(Arc::new(Mutex::new(encoder)), ctx.clone(), toasts.clone()).unwrap();
         // remote_con.channel.send(websocket::RemoteCommand::Connect).unwrap(); // dont connect by deafult anymore.
 
+        
+
         Self {
             options,
-            monitors,
+            winit_window,
+            monitors: Vec::new(),
             profiles: Vec::new(),
             session: Session::default(),
             pending_route: None,
@@ -141,7 +147,7 @@ impl AppState {
     }
 
     pub fn rescan_monitors(&mut self) {
-        self.monitors = get_monitors_errorless();
+        self.monitors = self.winit_window.available_monitors().collect();
         let max = self.monitors.len().saturating_sub(1);
         for display in &mut self.session.displays {
             display.monitor_idx = display.monitor_idx.min(max);

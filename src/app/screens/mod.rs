@@ -97,7 +97,7 @@ pub trait Screen {
     }
 
     /// Which monitor this screen fullscreens the window on, none by default
-    fn pinned_monitor(&self) -> Option<String> {
+    fn pinned_monitor(&self) -> Option<usize> {
         None
     }
 

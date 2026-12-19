@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use eframe::egui;
 use eframe::glow;
@@ -225,7 +226,7 @@ impl PipewireVideo {
             renderer,
             sender: sender.clone(),
             pw_refrence: PipewireListener::new(sender, target, Box::new(move || {
-                ctx_clone.request_repaint_once_for(viewport);
+                ctx_clone.request_repaint_after_for(Duration::from_nanos(1), viewport);
             })),
             streams,
         })

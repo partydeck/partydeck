@@ -1,7 +1,7 @@
+use crate::session::InstanceId;
+use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use eframe::egui;
-use crate::session::InstanceId;
 
 #[derive(Clone, Copy)]
 pub enum Severity {
@@ -89,7 +89,7 @@ impl Toast {
 #[derive(Clone)]
 pub struct Toasts {
     items: Arc<Mutex<Vec<Toast>>>,
-    ctx: egui::Context
+    ctx: egui::Context,
 }
 
 impl Toasts {
@@ -101,7 +101,10 @@ impl Toasts {
     }
 
     pub fn push(&self, severity: Severity, title: impl Into<String>, body: impl Into<String>) {
-        self.items.lock().unwrap().push(Toast::new(severity, title, body));
+        self.items
+            .lock()
+            .unwrap()
+            .push(Toast::new(severity, title, body));
 
         self.ctx.request_repaint();
     }
@@ -114,10 +117,10 @@ impl Toasts {
         title: impl Into<String>,
         body: impl Into<String>,
     ) {
-        self.items
-            .lock()
-            .unwrap()
-            .push(Toast { target: Some(target), ..Toast::new(severity, title, body) });
+        self.items.lock().unwrap().push(Toast {
+            target: Some(target),
+            ..Toast::new(severity, title, body)
+        });
 
         self.ctx.request_repaint();
     }
@@ -147,7 +150,7 @@ impl Toasts {
             return;
         }
 
-        egui::Area::new(egui::Id::new("global_toast"))
+        egui::Area::new(egui::Id::unique("global_toast"))
             .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -163,11 +166,14 @@ impl Toasts {
     pub fn show_for_instance(&self, ctx: &egui::Context, id: InstanceId, rect: egui::Rect) {
         let mut items = self.items.lock().unwrap();
         let now = Instant::now();
-        if !items.iter().any(|toast| toast.target == Some(id) && toast.alive(now)) {
+        if !items
+            .iter()
+            .any(|toast| toast.target == Some(id) && toast.alive(now))
+        {
             return;
         }
 
-        egui::Area::new(egui::Id::new("instance_toast").with(id))
+        egui::Area::new(egui::Id::unique("instance_toast").with(id))
             .fixed_pos(rect.center_top() + egui::vec2(0.0, 8.0))
             .pivot(egui::Align2::CENTER_TOP)
             .constrain_to(rect)

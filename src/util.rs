@@ -1,5 +1,5 @@
-use crate::paths::{PATH_HOME, PATH_PARTY};
 use crate::audio_video::pipewire::DmaBufFrame;
+use crate::paths::{PATH_HOME, PATH_PARTY};
 
 use bytes::Bytes;
 use eframe::egui::Color32;
@@ -141,7 +141,11 @@ pub fn get_installed_steamapps() -> Vec<steamlocate::App> {
         }
     }
 
-    games.sort_by(|a, b| a.install_dir.to_lowercase().cmp(&b.install_dir.to_lowercase()));
+    games.sort_by(|a, b| {
+        a.install_dir
+            .to_lowercase()
+            .cmp(&b.install_dir.to_lowercase())
+    });
 
     return games;
 }
@@ -230,6 +234,7 @@ pub trait SanitizePath {
 }
 
 impl SanitizePath for String {
+    /// This should not be fully trusted, it mostly works, but could have problems in diffrent char sets.
     fn sanitize_path(&self) -> String {
         if self.is_empty() {
             return String::new();
@@ -299,7 +304,6 @@ impl OsFmt for PathBuf {
     }
 }
 
-
 pub fn next_instance_color(used: &[Color32]) -> Color32 {
     // HSV to RGB, converted from the legendary stackoverflow/a/54024653;
     // saturation and value fixed at 0.8.
@@ -331,28 +335,17 @@ pub fn next_instance_color(used: &[Color32]) -> Color32 {
         .1
 }
 
-
 use std::{
     num::NonZeroUsize,
     os::fd::{BorrowedFd, RawFd},
     slice,
 };
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
-use image::{
-    codecs::jpeg::JpegEncoder,
-    imageops::FilterType,
-    ColorType,
-    RgbImage,
-};
+use image::{ColorType, RgbImage, codecs::jpeg::JpegEncoder, imageops::FilterType};
 
-use nix::sys::mman::{
-    mmap,
-    munmap,
-    MapFlags,
-    ProtFlags,
-};
+use nix::sys::mman::{MapFlags, ProtFlags, mmap, munmap};
 
 pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
     let width = frame.width;
@@ -369,8 +362,7 @@ pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
         .checked_mul(4)
         .context("input row size overflow")?;
 
-    let stride = usize::try_from(frame.stride)
-        .context("stride must be non-negative")?;
+    let stride = usize::try_from(frame.stride).context("stride must be non-negative")?;
 
     if stride < row_bytes {
         bail!("stride is smaller than width * 4");
@@ -380,12 +372,9 @@ pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
         .checked_mul(height_usize)
         .context("input image size overflow")?;
 
-    let map_len = NonZeroUsize::new(input_len)
-        .context("cannot mmap an empty image")?;
+    let map_len = NonZeroUsize::new(input_len).context("cannot mmap an empty image")?;
 
-    let borrowed_fd = unsafe {
-        BorrowedFd::borrow_raw(frame.fd as RawFd)
-    };
+    let borrowed_fd = unsafe { BorrowedFd::borrow_raw(frame.fd as RawFd) };
 
     let mapped = unsafe {
         mmap(
@@ -411,10 +400,7 @@ pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
         );
 
         for y in 0..height_usize {
-            let row = slice::from_raw_parts(
-                bgrx.add(y * stride),
-                row_bytes,
-            );
+            let row = slice::from_raw_parts(bgrx.add(y * stride), row_bytes);
 
             for pixel in row.chunks_exact(4) {
                 rgb.push(pixel[2]); // R
@@ -423,14 +409,13 @@ pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
             }
         }
 
-        munmap(mapped, input_len)
-            .context("munmap dmabuf")?;
+        munmap(mapped, input_len).context("munmap dmabuf")?;
 
         rgb
     };
 
-    let image = RgbImage::from_raw(width, height, rgb_bytes)
-        .context("invalid RGB image dimensions")?;
+    let image =
+        RgbImage::from_raw(width, height, rgb_bytes).context("invalid RGB image dimensions")?;
 
     // Do not upscale. If either dimension is larger than 512,
     // scale the image so its largest dimension becomes 512.
@@ -450,12 +435,7 @@ pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
     let resized = if output_width == width && output_height == height {
         image
     } else {
-        image::imageops::resize(
-            &image,
-            output_width,
-            output_height,
-            FilterType::Triangle,
-        )
+        image::imageops::resize(&image, output_width, output_height, FilterType::Triangle)
     };
 
     let mut jpeg = Vec::new();

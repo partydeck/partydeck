@@ -1,21 +1,31 @@
 use std::{
-    ffi::OsStr, fs::{self, File}, io::Write, os::{
-        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd}, unix::net::UnixStream,
-    }, path::PathBuf, process::Command, time::Duration,
+    ffi::OsStr,
+    fs::{self, File},
+    io::Write,
+    os::{
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
+        unix::net::UnixStream,
+    },
+    path::PathBuf,
+    process::Command,
+    time::Duration,
 };
 
 use anyhow::Context;
 use nix::{
-    cmsg_space, errno::Errno, libc::{self}, mount::{MntFlags, MsFlags, mount, umount2}, sys::{
+    cmsg_space,
+    errno::Errno,
+    libc::{self},
+    mount::{MntFlags, MsFlags, mount, umount2},
+    sys::{
         signal,
         socket::{ControlMessage, ControlMessageOwned, recvmsg, sendmsg},
-    }, unistd::unlink,
+    },
+    unistd::unlink,
 };
 use serde::{Deserialize, Serialize};
 
-
 pub const NONE_STR: Option<&OsStr> = None::<&OsStr>;
-
 
 pub struct ReverseDropVec<T>(pub Vec<T>);
 impl<T> Drop for ReverseDropVec<T> {
@@ -23,7 +33,6 @@ impl<T> Drop for ReverseDropVec<T> {
         while self.0.pop().is_some() {}
     }
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum RpcMessage {
@@ -33,7 +42,7 @@ pub enum RpcMessage {
         stdin: Option<usize>,
         stdout: Option<usize>,
         stderr: Option<usize>,
-        namespace_user_file: usize
+        namespace_user_file: usize,
     },
     LaunchFailed,
 
@@ -110,7 +119,8 @@ impl RpcSocket {
             &mut iov,
             Some(&mut cmsg_buf),
             nix::sys::socket::MsgFlags::empty(),
-        ).context("Failed to receive message from socket")?;
+        )
+        .context("Failed to receive message from socket")?;
 
         let msg_size = msg.bytes;
 
@@ -150,8 +160,6 @@ impl Drop for RpcSocket {
     }
 }
 
-
-
 pub struct PidFD {
     fd: OwnedFd,
     last_exit_code: Option<i32>,
@@ -188,7 +196,8 @@ impl PidFD {
                 core::ptr::null::<()>(),
                 0,
             )
-        }).context("Failed to send signal to pidfd")
+        })
+        .context("Failed to send signal to pidfd")
         .map(std::mem::drop)
     }
 
@@ -198,7 +207,8 @@ impl PidFD {
         pidfd_info.mask = libc::PIDFD_INFO_EXIT as u64;
         cvt_libc_err(unsafe {
             libc::ioctl(self.fd.as_raw_fd(), libc::PIDFD_GET_INFO, &mut pidfd_info).into()
-        }).context("Failed to recover exit code from pidfd")?;
+        })
+        .context("Failed to recover exit code from pidfd")?;
 
         self.last_exit_code = Some(pidfd_info.exit_code);
         Ok(pidfd_info.exit_code)
@@ -212,7 +222,8 @@ impl PidFD {
         self.wait_inner(true)
     }
 
-    fn wait_inner(&mut self, nonblocking: bool) -> anyhow::Result<Option<i32>> { // TODO WARNING THIS IS USING NEW LINUX KERNEL CALL AS A REQUIREMENT. SHOULD INSTAED CALL TO THE IPC TO GET THIS INFO FROM REAL CHILD TO CHECK IF DEAD.
+    fn wait_inner(&mut self, nonblocking: bool) -> anyhow::Result<Option<i32>> {
+        // TODO WARNING THIS IS USING NEW LINUX KERNEL CALL AS A REQUIREMENT. SHOULD INSTAED CALL TO THE IPC TO GET THIS INFO FROM REAL CHILD TO CHECK IF DEAD.
         if self.last_exit_code.is_some() {
             return Ok(self.last_exit_code);
         }
@@ -252,7 +263,6 @@ impl PidFD {
         }
     }
 
-
     fn from_waitid_siginfo(siginfo: libc::siginfo_t) -> i32 {
         let status = unsafe { siginfo.si_status() };
 
@@ -275,8 +285,6 @@ impl PidFD {
     }
 }
 
-
-
 // Copied below from rust stdlib, because they are not public (For some reason) and I didnt want to std::transmute.
 
 pub fn cvt_libc_err(t: i64) -> std::io::Result<i64> {
@@ -286,9 +294,6 @@ pub fn cvt_libc_err(t: i64) -> std::io::Result<i64> {
         Ok(t)
     }
 }
-
-
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MountOverlayType {
@@ -300,23 +305,51 @@ pub enum MountOverlayType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MountType {
     // to use kernel overlayfs system, you must specify a work dir on the same file system as your base.
-    Overlay {target: PathBuf, upper: MountOverlayType, lower_dirs: Vec<MountOverlayType>, work_temp_dir: MountOverlayType},
+    Overlay {
+        target: PathBuf,
+        upper: MountOverlayType,
+        lower_dirs: Vec<MountOverlayType>,
+        work_temp_dir: MountOverlayType,
+    },
 
-    Bind {target: PathBuf, source: PathBuf, source_inside: bool}, // maybe replace with MountOverlayType.
-    Temp {target: PathBuf},
+    Bind {
+        target: PathBuf,
+        source: PathBuf,
+        source_inside: bool,
+    }, // maybe replace with MountOverlayType.
+    Temp {
+        target: PathBuf,
+    },
 
-    MkDir {target: PathBuf, fail_if_exists: bool},
-    MkFile {target: PathBuf, fail_if_exists: bool}, // Will only write if file not exists
-    WriteFile {target: PathBuf, data: String, overwrite: bool, fail_if_exists: bool},
+    MkDir {
+        target: PathBuf,
+        fail_if_exists: bool,
+    },
+    MkFile {
+        target: PathBuf,
+        fail_if_exists: bool,
+    }, // Will only write if file not exists
+    WriteFile {
+        target: PathBuf,
+        data: String,
+        overwrite: bool,
+        fail_if_exists: bool,
+    },
 
-    Unmount {target: PathBuf, fail: bool},
-    Unlink {target: PathBuf, fail: bool},
+    Unmount {
+        target: PathBuf,
+        fail: bool,
+    },
+    Unlink {
+        target: PathBuf,
+        fail: bool,
+    },
 }
 
 pub enum UnmountRefrence {
-    Unmount {target: PathBuf},
-    Unlink {target: PathBuf},
-    KillProcess {target: AutoDieChild},
+    Unmount { target: PathBuf },
+    Unlink { target: PathBuf },
+    KillProcess { target: AutoDieChild },
 }
 impl Drop for UnmountRefrence {
     fn drop(&mut self) {
@@ -325,11 +358,11 @@ impl Drop for UnmountRefrence {
                 if target.exists() {
                     let _ = umount2(target, MntFlags::MNT_DETACH | MntFlags::MNT_FORCE);
                 }
-            },
+            }
             UnmountRefrence::Unlink { target } => {
                 let _ = unlink(target); // I really dont care, this can fail, doesnt affect much.
-            },
-            UnmountRefrence::KillProcess {target: _ } => {},
+            }
+            UnmountRefrence::KillProcess { target: _ } => {}
         }
         // todo!()
     }
@@ -337,12 +370,18 @@ impl Drop for UnmountRefrence {
 
 impl MountType {
     pub fn execute(&self) -> anyhow::Result<Vec<UnmountRefrence>> {
-        self.inner_execute().with_context(|| format!("While processing mount: {:?}", self))
+        self.inner_execute()
+            .with_context(|| format!("While processing mount: {:?}", self))
     }
     fn inner_execute(&self) -> anyhow::Result<Vec<UnmountRefrence>> {
         let mut response_mount = vec![];
         match self {
-            MountType::Overlay {target, upper, lower_dirs, work_temp_dir} => {
+            MountType::Overlay {
+                target,
+                upper,
+                lower_dirs,
+                work_temp_dir,
+            } => {
                 let base_unshare = PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/");
 
                 // Always using temp dir we create. Avoids issues with overlay work dir not being in the correct place.
@@ -351,33 +390,56 @@ impl MountType {
                 // and will as a result fail to mount with the work directory error.
                 // to use kernel overlayfs system, you must specify a work dir on the same file system as your base.
 
-                let work_temp_dir_safe = base_unshare.join(format!("overlay_work-{}",fastrand::u64(..)));
+                let work_temp_dir_safe =
+                    base_unshare.join(format!("overlay_work-{}", fastrand::u64(..)));
                 fs::create_dir_all(&work_temp_dir_safe)?;
                 response_mount.extend(match work_temp_dir.clone() {
                     MountOverlayType::Temp => vec![], // If used, kernel overlay WILL fail. fuse should work as a faillback here. Left for that reason.
-                    
+
                     // Eventually this should be fixed to work, for now this doesnt, bind mount counts as a distinct mount point? Not sure.
-                    MountOverlayType::Host(source) => MountType::Bind { target: work_temp_dir_safe.clone(), source, source_inside: false }.execute()?,
-                    MountOverlayType::Container(source) => MountType::Bind { target: work_temp_dir_safe.clone(), source, source_inside: true }.execute()?,
+                    MountOverlayType::Host(source) => MountType::Bind {
+                        target: work_temp_dir_safe.clone(),
+                        source,
+                        source_inside: false,
+                    }
+                    .execute()?,
+                    MountOverlayType::Container(source) => MountType::Bind {
+                        target: work_temp_dir_safe.clone(),
+                        source,
+                        source_inside: true,
+                    }
+                    .execute()?,
                 });
 
-
-                let overlay_intermediate_dir = base_unshare.join(format!("overlay_intermediate-{}",fastrand::u64(..)));
+                let overlay_intermediate_dir =
+                    base_unshare.join(format!("overlay_intermediate-{}", fastrand::u64(..)));
                 fs::create_dir_all(&overlay_intermediate_dir)?;
-
 
                 let mut lower_dirs = lower_dirs.clone();
                 // Add a default if no provided
-                if lower_dirs.len() == 0 {lower_dirs.push(MountOverlayType::Temp);}
+                if lower_dirs.len() == 0 {
+                    lower_dirs.push(MountOverlayType::Temp);
+                }
 
                 let mut lowers_safe = vec![];
                 for lower in lower_dirs {
-                    let safe_path_created = base_unshare.join(format!("overlay_lower_safe-{}",fastrand::u64(..)));
+                    let safe_path_created =
+                        base_unshare.join(format!("overlay_lower_safe-{}", fastrand::u64(..)));
                     fs::create_dir_all(&safe_path_created)?;
                     response_mount.extend(match lower.clone() {
                         MountOverlayType::Temp => vec![],
-                        MountOverlayType::Host(source) => MountType::Bind { target: safe_path_created.clone(), source, source_inside: false }.execute()?,
-                        MountOverlayType::Container(source) => MountType::Bind { target: safe_path_created.clone(), source, source_inside: true }.execute()?,
+                        MountOverlayType::Host(source) => MountType::Bind {
+                            target: safe_path_created.clone(),
+                            source,
+                            source_inside: false,
+                        }
+                        .execute()?,
+                        MountOverlayType::Container(source) => MountType::Bind {
+                            target: safe_path_created.clone(),
+                            source,
+                            source_inside: true,
+                        }
+                        .execute()?,
                     });
                     lowers_safe.push(safe_path_created);
                 }
@@ -388,24 +450,31 @@ impl MountType {
                     .collect::<std::io::Result<Vec<String>>>()?
                     .join(":");
 
-
-                
-                let upper_safe = base_unshare.join(format!("overlay_upper_safe-{}",fastrand::u64(..)));
+                let upper_safe =
+                    base_unshare.join(format!("overlay_upper_safe-{}", fastrand::u64(..)));
                 fs::create_dir_all(&upper_safe)?;
                 response_mount.extend(match upper.clone() {
                     MountOverlayType::Temp => vec![],
-                    MountOverlayType::Host(source) => MountType::Bind { target: upper_safe.clone(), source, source_inside: false }.execute()?,
-                    MountOverlayType::Container(source) => MountType::Bind { target: upper_safe.clone(), source, source_inside: true }.execute()?,
+                    MountOverlayType::Host(source) => MountType::Bind {
+                        target: upper_safe.clone(),
+                        source,
+                        source_inside: false,
+                    }
+                    .execute()?,
+                    MountOverlayType::Container(source) => MountType::Bind {
+                        target: upper_safe.clone(),
+                        source,
+                        source_inside: true,
+                    }
+                    .execute()?,
                 });
 
-                
                 let opts = format!(
-                    "lowerdir={},upperdir={},workdir={},userxattr", 
+                    "lowerdir={},upperdir={},workdir={},userxattr",
                     overlays_safe_arg,
                     upper_safe.canonicalize()?.to_string_lossy(),
                     work_temp_dir_safe.canonicalize()?.to_string_lossy(),
                 );
-
 
                 // Mount works, but only if we dont have circular refrence.
 
@@ -415,41 +484,61 @@ impl MountType {
                     Some("overlay"),
                     MsFlags::empty(),
                     Some(OsStr::new(&opts)),
-                ).context(format!("Failed to bind overlayfs {:?} - {}", overlay_intermediate_dir, opts)) {
-                    eprintln!("Overlay mount direct failed! Trying fallback. - {:?}", mnt_err);
+                )
+                .context(format!(
+                    "Failed to bind overlayfs {:?} - {}",
+                    overlay_intermediate_dir, opts
+                )) {
+                    eprintln!(
+                        "Overlay mount direct failed! Trying fallback. - {:?}",
+                        mnt_err
+                    );
 
                     let mut cmd = Command::new("fuse-overlayfs");
                     cmd.args(["-o", &opts]);
                     cmd.arg(&overlay_intermediate_dir);
 
-
                     if !cmd.status()?.success() {
                         anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
                     }
                 }
-                response_mount.push(UnmountRefrence::Unmount { target: overlay_intermediate_dir.clone() });
+                response_mount.push(UnmountRefrence::Unmount {
+                    target: overlay_intermediate_dir.clone(),
+                });
 
-                response_mount.extend(MountType::Bind { target: target.clone(), source: overlay_intermediate_dir, source_inside: true }.execute()?);
-            },
-            MountType::Bind { target, source, source_inside: bind_inside_container } => {
-
+                response_mount.extend(
+                    MountType::Bind {
+                        target: target.clone(),
+                        source: overlay_intermediate_dir,
+                        source_inside: true,
+                    }
+                    .execute()?,
+                );
+            }
+            MountType::Bind {
+                target,
+                source,
+                source_inside: bind_inside_container,
+            } => {
                 let source = if *bind_inside_container {
                     PathBuf::from(source.canonicalize()?)
                 } else {
-                    PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot").join(source.canonicalize()?.strip_prefix("/")?)
+                    PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot")
+                        .join(source.canonicalize()?.strip_prefix("/")?)
                 };
-                // println!("{:?} - {} - {:?}", source.clone(), source.exists(), std::fs::metadata(source.clone()));
+
                 mount(
-                    Some(
-                        &source
-                    ),
+                    Some(&source),
                     target,
                     NONE_STR,
                     MsFlags::MS_BIND | MsFlags::MS_SILENT,
                     None::<&OsStr>,
-                ).context(format!("Failed to bind mount device {:?}", target))?;
-                response_mount.push(UnmountRefrence::Unmount { target: target.clone() });
-            },
+                )
+                .context(format!("Failed to bind mount device {:?}", target))?;
+                response_mount.push(UnmountRefrence::Unmount {
+                    target: target.clone(),
+                });
+            }
             MountType::Temp { target } => {
                 mount(
                     NONE_STR,
@@ -457,23 +546,35 @@ impl MountType {
                     Some("tmpfs"),
                     MsFlags::MS_NOSUID | MsFlags::MS_SILENT,
                     None::<&OsStr>,
-                ).context(format!("Failed to mount tmpfs on {:?}", target))?;
-            },
-            MountType::MkDir { target, fail_if_exists } => {
-                if let Err(e) = fs::create_dir_all(
-                    target,
-                ) && *fail_if_exists {
+                )
+                .context(format!("Failed to mount tmpfs on {:?}", target))?;
+            }
+            MountType::MkDir {
+                target,
+                fail_if_exists,
+            } => {
+                if let Err(e) = fs::create_dir_all(target)
+                    && *fail_if_exists
+                {
                     Err(e)?
                 }
-            },
-            MountType::MkFile { target, fail_if_exists } => {
-                if let Err(e) = 
-                    File::create_new(target.as_path()) 
-                    && *fail_if_exists {
+            }
+            MountType::MkFile {
+                target,
+                fail_if_exists,
+            } => {
+                if let Err(e) = File::create_new(target.as_path())
+                    && *fail_if_exists
+                {
                     Err(e)?
                 }
-            },
-            MountType::WriteFile { target, data, overwrite, fail_if_exists } => {
+            }
+            MountType::WriteFile {
+                target,
+                data,
+                overwrite,
+                fail_if_exists,
+            } => {
                 match if *overwrite {
                     File::create(target)
                 } else {
@@ -482,24 +583,32 @@ impl MountType {
                     Ok(mut file) => {
                         file.write(&data.clone().into_bytes())?;
                         file.flush()?;
-                    },
+                    }
                     Err(e) => {
-                        if *fail_if_exists {Err(e)?}
-                    },
+                        if *fail_if_exists {
+                            Err(e)?
+                        }
+                    }
                 }
-            },
+            }
             MountType::Unmount { target, fail } => {
                 if target.exists() {
-                    if let Err(e) = umount2(target, MntFlags::MNT_DETACH).context(format!("Failed to unmount device {:?}", target)).context("Trying to unmount") && *fail {
+                    if let Err(e) = umount2(target, MntFlags::MNT_DETACH)
+                        .context(format!("Failed to unmount device {:?}", target))
+                        .context("Trying to unmount")
+                        && *fail
+                    {
                         Err(e)?;
                     }
                 }
-            },
+            }
             MountType::Unlink { target, fail } => {
-                if let Err(e) = unlink(target).context("Trying to unlink.") && *fail {
+                if let Err(e) = unlink(target).context("Trying to unlink.")
+                    && *fail
+                {
                     Err(e)?;
                 }
-            },
+            }
         }
 
         Ok(response_mount)

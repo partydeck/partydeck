@@ -1,17 +1,24 @@
 use std::{
-    ffi::OsStr, fs::File, io::Write, os::{
-        fd::{AsFd, BorrowedFd}, 
-    }, path::PathBuf,
+    ffi::OsStr,
+    fs::File,
+    io::Write,
+    os::fd::{AsFd, BorrowedFd},
+    path::PathBuf,
 };
 
-use anyhow::{Context};
+use anyhow::Context;
 use nix::{
-    fcntl::{AT_FDCWD, OFlag, openat}, libc::{self}, mount::{MntFlags, MsFlags, mount, umount2}, poll, sched::{CloneFlags, unshare}, sys::{
+    fcntl::{AT_FDCWD, OFlag, openat},
+    libc::{self},
+    mount::{MntFlags, MsFlags, mount, umount2},
+    poll,
+    sched::{CloneFlags, unshare},
+    sys::{
         signal,
         stat::{Mode, umask},
-    }, unistd::{chdir, fchdir, mkdir, pivot_root},
+    },
+    unistd::{chdir, fchdir, mkdir, pivot_root},
 };
-
 
 use super::helper::*;
 use super::outer::*;
@@ -22,9 +29,12 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
 
     let namespace_user_file = File::open("/proc/self/ns/user")?;
 
-    let mut child = AutoDieChild(setup.cmd
-        .spawn()
-        .inspect_err(|_| socket.send_message(RpcMessage::LaunchFailed).unwrap())?);
+    let mut child = AutoDieChild(
+        setup
+            .cmd
+            .spawn()
+            .inspect_err(|_| socket.send_message(RpcMessage::LaunchFailed).unwrap())?,
+    );
     let child_pid = child.0.id();
 
     let child_pidfd = PidFD::open(child_pid)?;
@@ -37,16 +47,18 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
             fds.len() - 1
         };
 
-        socket.send_message_with_fds(
-            RpcMessage::Started {
-                pid: child_pid,
-                stdin: child.0.stdin.as_ref().map(|f| push_idx(f.as_fd())),
-                stdout: child.0.stdout.as_ref().map(|f| push_idx(f.as_fd())),
-                stderr: child.0.stderr.as_ref().map(|f| push_idx(f.as_fd())),
-                namespace_user_file: push_idx(namespace_user_file.as_fd()),
-            },
-            fds,
-        ).context("Failed to send started message to container")?;
+        socket
+            .send_message_with_fds(
+                RpcMessage::Started {
+                    pid: child_pid,
+                    stdin: child.0.stdin.as_ref().map(|f| push_idx(f.as_fd())),
+                    stdout: child.0.stdout.as_ref().map(|f| push_idx(f.as_fd())),
+                    stderr: child.0.stderr.as_ref().map(|f| push_idx(f.as_fd())),
+                    namespace_user_file: push_idx(namespace_user_file.as_fd()),
+                },
+                fds,
+            )
+            .context("Failed to send started message to container")?;
     }
 
     loop {
@@ -57,7 +69,8 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
         );
         let mut pollfds = [child_poll, socket_poll];
 
-        poll::poll(&mut pollfds, poll::PollTimeout::MAX).context("Failed to poll child and socket")?;
+        poll::poll(&mut pollfds, poll::PollTimeout::MAX)
+            .context("Failed to poll child and socket")?;
 
         // child_poll
         if child.0.try_wait()?.is_some() {
@@ -70,7 +83,10 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
             match socket.recv_message_with_fds()? {
                 (RpcMessage::Closed, _) => {
                     println!("Host died, container exiting.");
-                    child.0.kill().context("Failed to kill child when host died")?;
+                    child
+                        .0
+                        .kill()
+                        .context("Failed to kill child when host died")?;
                     return Ok(());
                 }
                 (RpcMessage::Mount(mount), _) => {
@@ -84,17 +100,11 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
     }
 }
 
-
 fn mount_old_in_new_namespace() -> anyhow::Result<()> {
-
     let base_unshare_path = PathBuf::from("/newroot/tmp/PARTYDECK_TEMP_UNSHARE");
 
     // Create fake /dev/input, and keep track of host's input so we can bind later.
-    let _ = mkdir(
-        &base_unshare_path,
-        Mode::from_bits_retain(0o755),
-    ); // Ignore if dir already created.
-
+    let _ = mkdir(&base_unshare_path, Mode::from_bits_retain(0o755)); // Ignore if dir already created.
 
     mount(
         NONE_STR,
@@ -102,15 +112,12 @@ fn mount_old_in_new_namespace() -> anyhow::Result<()> {
         Some("tmpfs"),
         MsFlags::MS_NOSUID | MsFlags::MS_SILENT,
         None::<&OsStr>,
-    ).context("Failed to mount tmpfs on PARTYDECK_TEMP_UNSHARE")?;
-
+    )
+    .context("Failed to mount tmpfs on PARTYDECK_TEMP_UNSHARE")?;
 
     let oldroot = base_unshare_path.join("oldroot");
 
-    let _ = mkdir(
-        &oldroot,
-        Mode::from_bits_retain(0o755),
-    ); // Ignore if dir already created.
+    let _ = mkdir(&oldroot, Mode::from_bits_retain(0o755)); // Ignore if dir already created.
 
     mount(
         Some("/oldroot/"),
@@ -118,16 +125,21 @@ fn mount_old_in_new_namespace() -> anyhow::Result<()> {
         NONE_STR,
         MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
         None::<&OsStr>,
-    ).context("Failed to bind mount host / to temporary location")?;
+    )
+    .context("Failed to bind mount host / to temporary location")?;
 
     Ok(())
 }
 
-fn enter_new_namespace(setup: &NamespaceSetup, mounts_drop: &mut Vec<UnmountRefrence>) -> anyhow::Result<()> {
+fn enter_new_namespace(
+    setup: &NamespaceSetup,
+    mounts_drop: &mut Vec<UnmountRefrence>,
+) -> anyhow::Result<()> {
     let old_uid = nix::unistd::getuid();
     let old_gid = nix::unistd::getgid();
 
-    unshare(CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNS).context("Failed to unshare namespaces")?;
+    unshare(CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNS)
+        .context("Failed to unshare namespaces")?;
 
     write_uid_map(old_uid, old_gid)?;
 
@@ -140,8 +152,8 @@ fn enter_new_namespace(setup: &NamespaceSetup, mounts_drop: &mut Vec<UnmountRefr
         NONE_STR,
         MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
         None::<&OsStr>,
-    ).context("Failed to bind mount /oldroot to /newroot (--dev-bind / /)")?;
-
+    )
+    .context("Failed to bind mount /oldroot to /newroot (--dev-bind / /)")?;
 
     if setup.isolate_tmp {
         mount(
@@ -150,38 +162,52 @@ fn enter_new_namespace(setup: &NamespaceSetup, mounts_drop: &mut Vec<UnmountRefr
             Some("tmpfs"),
             MsFlags::MS_NOSUID | MsFlags::MS_NODEV | MsFlags::MS_SILENT,
             None::<&OsStr>,
-        ).context("Failed to mount tmpfs on /tmp (isolate tmp stage)")?;
+        )
+        .context("Failed to mount tmpfs on /tmp (isolate tmp stage)")?;
     }
-
 
     mount_old_in_new_namespace()?;
 
     cleanup_enter_roots()?;
 
     unsafe {
-        cvt_libc_err(libc::prctl(
-            libc::PR_SET_PDEATHSIG, signal::SIGABRT,
-        ).into())?;
+        cvt_libc_err(libc::prctl(libc::PR_SET_PDEATHSIG, signal::SIGABRT).into())?;
     }
 
     give_all_caps()?;
 
-
-
     let mut mounts = vec![];
     if setup.default_partydeck_mounts {
-        mounts.push(MountType::Temp     { target: "/dev/input".into()                                                                       });
+        mounts.push(MountType::Temp {
+            target: "/dev/input".into(),
+        });
 
-        mounts.push(MountType::MkDir    { target: "/dev/input/by-path".into(),  fail_if_exists: true                                        });
-        mounts.push(MountType::Bind     { target: "/dev/input/by-path".into(),  source: "/dev/input/by-path".into(), source_inside: false   });
-        
-        mounts.push(MountType::MkDir    { target: "/dev/input/by-id".into(),    fail_if_exists: true                                        });
-        mounts.push(MountType::Bind     { target: "/dev/input/by-id".into(),    source: "/dev/input/by-id".into(), source_inside: false     });
+        mounts.push(MountType::MkDir {
+            target: "/dev/input/by-path".into(),
+            fail_if_exists: true,
+        });
+        mounts.push(MountType::Bind {
+            target: "/dev/input/by-path".into(),
+            source: "/dev/input/by-path".into(),
+            source_inside: false,
+        });
 
-        // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hastle patching 
+        mounts.push(MountType::MkDir {
+            target: "/dev/input/by-id".into(),
+            fail_if_exists: true,
+        });
+        mounts.push(MountType::Bind {
+            target: "/dev/input/by-id".into(),
+            source: "/dev/input/by-id".into(),
+            source_inside: false,
+        });
+
+        // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hastle patching
         // the out of scope wlroots "issue" that for some reason checks who owns this directory and refuses to launch
-        // if its not root or us, and seeing as root -> nobody:nobody, uid != 0. 
-        mounts.push(MountType::Temp     { target: "/tmp/.X11-unix".into()                                           });
+        // if its not root or us, and seeing as root -> nobody:nobody, uid != 0.
+        mounts.push(MountType::Temp {
+            target: "/tmp/.X11-unix".into(),
+        });
         // mounts.push(MountType::Bind     { target: "/tmp/.X11-unix".into(),      source: "/tmp/.X11-unix".into()     });
     }
     mounts.extend(setup.mounts.clone());
@@ -193,7 +219,7 @@ fn enter_new_namespace(setup: &NamespaceSetup, mounts_drop: &mut Vec<UnmountRefr
     Ok(())
 }
 
-fn give_all_caps() -> anyhow::Result<()>  {
+fn give_all_caps() -> anyhow::Result<()> {
     #[repr(C)]
     #[derive(Debug, Default, Clone, Copy)]
     struct CapHeader {
@@ -212,7 +238,10 @@ fn give_all_caps() -> anyhow::Result<()>  {
     // Using v3 requries 2 length, see man 2 capset.
     const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 
-    let mut header = CapHeader { version: LINUX_CAPABILITY_VERSION_3, pid: 0 };
+    let mut header = CapHeader {
+        version: LINUX_CAPABILITY_VERSION_3,
+        pid: 0,
+    };
     let mut data = [CapData::default(); 2];
 
     unsafe {
@@ -235,7 +264,7 @@ fn give_all_caps() -> anyhow::Result<()>  {
         ))?;
 
         // Set ambiant caps.
-        // This codeblock is AI generated 
+        // This codeblock is AI generated
         let permitted = [data[0].permitted, data[1].permitted];
         for i in 0..64 {
             let is_set = if i < 32 {
@@ -245,7 +274,13 @@ fn give_all_caps() -> anyhow::Result<()>  {
             };
 
             if is_set {
-                libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_RAISE, i as libc::c_ulong, 0, 0);
+                libc::prctl(
+                    libc::PR_CAP_AMBIENT,
+                    libc::PR_CAP_AMBIENT_RAISE,
+                    i as libc::c_ulong,
+                    0,
+                    0,
+                );
             }
         }
     }
@@ -254,7 +289,6 @@ fn give_all_caps() -> anyhow::Result<()>  {
 }
 
 fn write_uid_map(uid: nix::unistd::Uid, gid: nix::unistd::Gid) -> anyhow::Result<()> {
-
     // Maybe 0 0 10000 would work? but looks like maybe I tried that.
     let uid_map_content = format!("{} {} 1\n", uid.as_raw(), uid.as_raw());
     let gid_map_content = format!("{} {} 1\n", gid.as_raw(), gid.as_raw());
@@ -276,7 +310,6 @@ fn write_uid_map(uid: nix::unistd::Uid, gid: nix::unistd::Gid) -> anyhow::Result
     Ok(())
 }
 
-
 fn setup_roots() -> anyhow::Result<()> {
     // Mount to just make sure we are in a valid state (not needed but whatever, maybe also makes changes in this mode (tmpfs) not reflect upwards or into the container)
     mount(
@@ -285,7 +318,8 @@ fn setup_roots() -> anyhow::Result<()> {
         NONE_STR,
         MsFlags::MS_REC | MsFlags::MS_SILENT | MsFlags::MS_SLAVE,
         None::<&OsStr>,
-    ).context("Failed to remount host root")?;
+    )
+    .context("Failed to remount host root")?;
 
     // Normalize new tmpfs.
     mount(
@@ -294,11 +328,14 @@ fn setup_roots() -> anyhow::Result<()> {
         Some("tmpfs"),
         MsFlags::MS_NOSUID | MsFlags::MS_NODEV | MsFlags::MS_SILENT,
         None::<&OsStr>,
-    ).context("Failed to mount tmpfs on /tmp")?;
+    )
+    .context("Failed to mount tmpfs on /tmp")?;
 
     // Setup temp files to be filled later :D
-    mkdir("/tmp/newroot", Mode::from_bits_retain(0o755)).context("Failed to create /tmp/newroot directory")?;
-    mkdir("/tmp/oldroot", Mode::from_bits_retain(0o755)).context("Failed to create /tmp/oldroot directory")?;
+    mkdir("/tmp/newroot", Mode::from_bits_retain(0o755))
+        .context("Failed to create /tmp/newroot directory")?;
+    mkdir("/tmp/oldroot", Mode::from_bits_retain(0o755))
+        .context("Failed to create /tmp/oldroot directory")?;
 
     // Make newroot a real mount point (may not be needed)
     mount(
@@ -307,11 +344,11 @@ fn setup_roots() -> anyhow::Result<()> {
         NONE_STR,
         MsFlags::MS_MGC_VAL | MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_SILENT,
         None::<&OsStr>,
-    ).context("Failed to mount /tmp/newroot")?;
+    )
+    .context("Failed to mount /tmp/newroot")?;
 
     // Populates /oldroot (as we are now on /tmp) At this point, we are on a "clean" system on tmpfs.
     pivot_root("/tmp", "/tmp/oldroot").context("Failed to pivot_root to /tmp/oldroot")?;
-    
 
     Ok(())
 }
@@ -329,7 +366,8 @@ fn cleanup_enter_roots() -> anyhow::Result<()> {
             | MsFlags::MS_SILENT
             | MsFlags::MS_RELATIME,
         None::<&OsStr>,
-    ).context("Failed to remount /newroot for permissions")?;
+    )
+    .context("Failed to remount /newroot for permissions")?;
 
     // Maybe set oldroot to private so unmounting doesnt affect anything? Not sure here
     mount(
@@ -338,7 +376,8 @@ fn cleanup_enter_roots() -> anyhow::Result<()> {
         NONE_STR,
         MsFlags::MS_REC | MsFlags::MS_SILENT | MsFlags::MS_PRIVATE,
         None::<&OsStr>,
-    ).context("Failed to set /oldroot as private")?;
+    )
+    .context("Failed to set /oldroot as private")?;
 
     // Remove old root
     umount2("/oldroot", MntFlags::MNT_DETACH).context("Failed to unmount /oldroot")?;
@@ -349,7 +388,8 @@ fn cleanup_enter_roots() -> anyhow::Result<()> {
         "/",
         OFlag::O_RDONLY | OFlag::O_DIRECTORY,
         Mode::empty(),
-    ).context("Failed to open / for dirfd before pivot")?;
+    )
+    .context("Failed to open / for dirfd before pivot")?;
 
     // Switch root to new root.
     chdir("/newroot").context("Failed to chdir to /newroot")?;

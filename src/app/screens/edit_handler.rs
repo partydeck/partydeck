@@ -68,7 +68,9 @@ impl Screen for EditHandlerScreen {
                     let dest = h.path_handler.join("icon.png");
                     if let Err(e) = std::fs::copy(file, dest) {
                         eprintln!("Failed to copy icon: {}", e);
-                        state.toasts.push(Severity::Error, "Failed to copy icon", e.to_string());
+                        state
+                            .toasts
+                            .push(Severity::Error, "Failed to copy icon", e.to_string());
                     }
                 }
             }
@@ -186,7 +188,9 @@ impl Screen for EditHandlerScreen {
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
             if ui.button("Save").clicked() {
                 if let Err(e) = h.save_to_json() {
-                    state.toasts.push(Severity::Error, "Couldn't save handler", e.to_string());
+                    state
+                        .toasts
+                        .push(Severity::Error, "Couldn't save handler", e.to_string());
                 } else {
                     state.mode.rescan_handlers();
                     state.pending_route = Some(Route::Game);

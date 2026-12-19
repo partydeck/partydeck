@@ -58,7 +58,7 @@ impl Default for PartyConfig {
             profile_unique_dirs: true,
             disable_mount_gamedirs: false,
             check_for_updates: true,
-            websocket_server: default_websocket_server()
+            websocket_server: default_websocket_server(),
         }
     }
 }

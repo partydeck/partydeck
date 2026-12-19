@@ -15,7 +15,9 @@ use pipewire as pw;
 
 use super::egl::{EglApi, EglError, EglImage};
 
-use crate::audio_video::pipewire::{DmaBufFrame, PipewireCommand, PipewireID, PipewireListener, PipewireVideoStream};
+use crate::audio_video::pipewire::{
+    DmaBufFrame, PipewireCommand, PipewireID, PipewireListener, PipewireVideoStream,
+};
 
 /// Errors that can occur while constructing a [`PipewireVideo`].
 #[derive(Debug)]
@@ -73,10 +75,26 @@ impl Renderer {
         let texture = unsafe { gl.create_texture() }.map_err(Error::Gl)?;
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MAG_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_WRAP_S,
+                glow::CLAMP_TO_EDGE as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_WRAP_T,
+                glow::CLAMP_TO_EDGE as i32,
+            );
             gl.bind_texture(glow::TEXTURE_2D, None);
         }
 
@@ -140,7 +158,10 @@ impl Renderer {
 
             self.fbo_complete = status == glow::FRAMEBUFFER_COMPLETE;
             if !self.fbo_complete {
-                eprintln!("egl: framebuffer incomplete (0x{:04x}), skipping frame", status);
+                eprintln!(
+                    "egl: framebuffer incomplete (0x{:04x}), skipping frame",
+                    status
+                );
             }
         }
 
@@ -150,7 +171,13 @@ impl Renderer {
     }
 
     /// Render into `rect`. Called from the glow paint callback.
-    fn paint(&mut self, gl: &glow::Context, info: &egui::PaintCallbackInfo, rect: egui::Rect, frame: &DmaBufFrame) {
+    fn paint(
+        &mut self,
+        gl: &glow::Context,
+        info: &egui::PaintCallbackInfo,
+        rect: egui::Rect,
+        frame: &DmaBufFrame,
+    ) {
         self.import(gl, frame);
 
         if self.image.is_none() || !self.fbo_complete {
@@ -174,8 +201,14 @@ impl Renderer {
             let prev = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
             gl.blit_framebuffer(
-                0, sy0, w as i32, sy1,
-                dx0, dy0, dx1, dy1,
+                0,
+                sy0,
+                w as i32,
+                sy1,
+                dx0,
+                dy0,
+                dx1,
+                dy1,
                 glow::COLOR_BUFFER_BIT,
                 glow::LINEAR,
             );
@@ -225,9 +258,13 @@ impl PipewireVideo {
         Ok(PipewireVideo {
             renderer,
             sender: sender.clone(),
-            pw_refrence: PipewireListener::new(sender, target, Box::new(move || {
-                ctx_clone.request_repaint_after_for(Duration::from_nanos(1), viewport);
-            })),
+            pw_refrence: PipewireListener::new(
+                sender,
+                target,
+                Box::new(move || {
+                    ctx_clone.request_repaint_after_for(Duration::from_nanos(1), viewport);
+                }),
+            ),
             streams,
         })
     }
@@ -240,7 +277,10 @@ impl PipewireVideo {
             return response;
         }
 
-        let Some(pipewire_stream) = self.streams.read().ok()
+        let Some(pipewire_stream) = self
+            .streams
+            .read()
+            .ok()
             .and_then(|streams_lock| streams_lock.get(&self.pw_refrence.pw_id()).cloned())
         else {
             return response;
@@ -261,13 +301,17 @@ impl PipewireVideo {
 
         let renderer = self.renderer.clone();
         let callback = eframe::egui_glow::CallbackFn::new(move |info, painter| {
-            let Ok(mut r) = renderer.lock() else { return; };
+            let Ok(mut r) = renderer.lock() else {
+                return;
+            };
             // Copy the frame out so the stream lock is released before GL work.
             let frame = match pipewire_stream.read() {
                 Ok(stream) => stream.latest_frame,
                 Err(_) => return,
             };
-            let Some(frame) = frame else { return; };
+            let Some(frame) = frame else {
+                return;
+            };
             let gl = painter.gl();
             r.paint(gl, &info, rect, &frame);
         });

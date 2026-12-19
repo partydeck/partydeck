@@ -25,7 +25,9 @@ pub struct SettingsScreen {
 
 impl Screen for SettingsScreen {
     fn panels(&self, state: &AppState) -> Panels {
-        Panels::standard(state).tab(NavTab::Settings).bottom(Panels::INFO_HEIGHT)
+        Panels::standard(state)
+            .tab(NavTab::Settings)
+            .bottom(Panels::INFO_HEIGHT)
     }
 
     fn bottom_panel(&mut self, _state: &mut AppState, ui: &mut Ui) {
@@ -46,7 +48,9 @@ impl Screen for SettingsScreen {
             ui.horizontal(|ui| {
                 if ui.button("Save Settings").clicked() {
                     if let Err(e) = save_cfg(&state.options) {
-                        state.toasts.push(Severity::Error, "Couldn't save settings", e.to_string());
+                        state
+                            .toasts
+                            .push(Severity::Error, "Couldn't save settings", e.to_string());
                     }
                 }
                 if ui.button("Restore Defaults").clicked() {
@@ -55,11 +59,13 @@ impl Screen for SettingsScreen {
             });
             ui.separator();
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.tab {
-                    SettingsTab::General => self.settings_general(state, ui),
-                    SettingsTab::Proton => self.settings_proton(state, ui),
-                    SettingsTab::Gamescope => self.settings_gamescope(state, ui),
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| match self.tab {
+                        SettingsTab::General => self.settings_general(state, ui),
+                        SettingsTab::Proton => self.settings_proton(state, ui),
+                        SettingsTab::Gamescope => self.settings_gamescope(state, ui),
+                    });
             });
         });
 
@@ -73,7 +79,7 @@ impl SettingsScreen {
             return;
         }
 
-        let (confirmed, cancelled) = egui::Modal::new(egui::Id::new("erase_prefixes")).show(ctx, |ui| {
+        let (confirmed, cancelled) = egui::Modal::new(egui::Id::unique("erase_prefixes")).show(ctx, |ui| {
             ui.set_max_width(420.0);
             ui.heading("Erase Proton prefix data?");
             ui.label("This will erase all Proton prefixes used by PartyDeck. This shouldn't erase profile/game-specific data, but exercise caution.");
@@ -91,12 +97,16 @@ impl SettingsScreen {
             match trash_dir(&prefixes) {
                 Ok(trash) => spawn_trash_removal(&state.events, trash),
                 Err(e) => {
-                    state.toasts.push(Severity::Error, "Couldn't erase prefix data", e);
+                    state
+                        .toasts
+                        .push(Severity::Error, "Couldn't erase prefix data", e);
                     return;
                 }
             }
         }
-        state.toasts.push(Severity::Info, "Proton prefix data erased", "");
+        state
+            .toasts
+            .push(Severity::Info, "Proton prefix data erased", "");
     }
 
     fn settings_general(&mut self, state: &mut AppState, ui: &mut Ui) {
@@ -108,7 +118,7 @@ impl SettingsScreen {
             );
             self.hint(check_for_app_updates.hovered(), "DEFAULT: Enabled\n\nWARNING: CONTACTS GITHUB's SERVERS ON EVERY LAUNCH\nMakes partydeck check online for updates during each launch, and notifies user when available.");
         }
-        
+
         #[cfg(feature = "remote")]
         ui.horizontal(|ui| {
             let remote_exchange_server_label = ui.label("Remote server:");
@@ -162,7 +172,9 @@ impl SettingsScreen {
 
         if ui.button("Open PartyDeck Data Folder").clicked() {
             if let Err(e) = open_dir(&PATH_PARTY) {
-                state.toasts.push(Severity::Error, "Couldn't open PartyDeck data folder", e);
+                state
+                    .toasts
+                    .push(Severity::Error, "Couldn't open PartyDeck data folder", e);
             }
         }
     }
@@ -182,7 +194,8 @@ impl SettingsScreen {
         );
         self.hint(proton_separate_pfxs_check.hovered(), "DEFAULT: Enabled\n\nRuns each instance in separate Proton prefixes. If unsure, leave this checked. Multiple prefixes takes up more disk space, but generally provides better compatibility and fewer issues with Proton-based games.");
 
-        let proton_wow64_check = ui.checkbox(&mut state.options.proton_wow64, "Run Proton in WoW64 mode");
+        let proton_wow64_check =
+            ui.checkbox(&mut state.options.proton_wow64, "Run Proton in WoW64 mode");
         self.hint(proton_wow64_check.hovered(), "DEFAULT: Enabled\n\nRuns Proton games in the new Wine WoW64 mode. If unsure, leave this checked.");
 
         if ui.button("Erase All Proton Prefix Data").clicked() {

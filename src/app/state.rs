@@ -2,25 +2,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, ViewportId};
-use winit::monitor::MonitorHandle;
 use std::sync::Mutex;
+use winit::monitor::MonitorHandle;
 
 use super::config::{PartyConfig, load_cfg};
-use super::screens::Route;
 use super::events::AppEventSender;
+use super::screens::Route;
 use super::toasts::Toasts;
-use crate::handler::{Handler, scan_handlers};
-use crate::session::{Session};
 use crate::audio_video::egl::EglApi;
 use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
+use crate::handler::{Handler, scan_handlers};
 use crate::input;
+use crate::session::Session;
 
-
-#[cfg(feature = "remote")]
-use crate::remote::websocket;
 #[cfg(feature = "remote")]
 use crate::remote::encoder;
-
+#[cfg(feature = "remote")]
+use crate::remote::websocket;
 
 pub struct AppState {
     pub options: PartyConfig,
@@ -45,13 +43,17 @@ pub struct AppState {
 
     #[cfg(feature = "remote")]
     pub remote_con: websocket::RemoteConnection,
-
     // pub encoder: encoder::EncoderRegistry
 }
 
 pub enum Mode {
-    Full { handlers: Vec<Handler>, selected: usize },
-    Lite { handler: Handler }
+    Full {
+        handlers: Vec<Handler>,
+        selected: usize,
+    },
+    Lite {
+        handler: Handler,
+    },
 }
 
 impl Mode {
@@ -107,21 +109,27 @@ impl AppState {
         if let Some(pw) = &pipewire {
             let ctx_clone = ctx.clone();
             // Without this, audio channel movement will take a while.
-            let _ = pw.channel.send(PipewireCommand::SetAudioCallback(Some(Box::new(move || {
-                ctx_clone.request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
-            }))));
+            let _ = pw
+                .channel
+                .send(PipewireCommand::SetAudioCallback(Some(Box::new(
+                    move || {
+                        ctx_clone
+                            .request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
+                    },
+                ))));
         }
-
 
         let input_state = input::InputState::new(toasts.clone()).unwrap();
 
         #[cfg(feature = "remote")]
         let encoder = encoder::EncoderRegistry::new(pipewire.as_ref().unwrap());
         #[cfg(feature = "remote")]
-        let remote_con = websocket::RemoteConnection::new(Arc::new(Mutex::new(encoder)), ctx.clone(), toasts.clone()).unwrap();
-        // remote_con.channel.send(websocket::RemoteCommand::Connect).unwrap(); // dont connect by deafult anymore.
-
-        
+        let remote_con = websocket::RemoteConnection::new(
+            Arc::new(Mutex::new(encoder)),
+            ctx.clone(),
+            toasts.clone(),
+        )
+        .unwrap();
 
         Self {
             options,
@@ -138,7 +146,6 @@ impl AppState {
             input_state,
             #[cfg(feature = "remote")]
             remote_con,
-            // encoder
         }
     }
 

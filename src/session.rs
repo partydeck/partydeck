@@ -2,13 +2,18 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::{Arc, RwLock, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use eframe::egui::{self, Color32};
 use evdev::InputEvent;
 use winit::monitor::MonitorHandle;
 
 use crate::app::PartyConfig;
+use crate::audio_video::egl::EglApi;
+use crate::audio_video::gamescope::{GamescopeWaylandState, InstanceStreamView};
+use crate::audio_video::pipewire::{
+    PipewireCommand, PipewireID, PipewireInstance, PipewireVideoStream,
+};
 use crate::handler::Handler;
 use crate::input::{DeviceRefrence, InputStateInner};
 use crate::launch::launch_game_data;
@@ -16,9 +21,6 @@ use crate::layout::{Layout, WindowPosition};
 use crate::profiles::next_temp_name;
 use crate::unshare::RemoteNamespace;
 use crate::util::next_instance_color;
-use crate::audio_video::egl::EglApi;
-use crate::audio_video::gamescope::{GamescopeWaylandState, InstanceStreamView};
-use crate::audio_video::pipewire::{PipewireCommand, PipewireID, PipewireInstance, PipewireVideoStream};
 use pipewire as pw;
 
 use std::time::{Duration, Instant};
@@ -36,7 +38,6 @@ pub enum InstanceInputEvt {
     AddDev(String),
     InputEvt(InputEvent),
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct InstanceId(pub u64);
@@ -66,15 +67,14 @@ pub struct InstanceLaunched {
     pub preview_frame: Option<(std::time::Instant, String)>,
 }
 
-#[derive(PartialEq)]
-#[derive(Clone)]
+#[derive(PartialEq, Clone)]
 pub enum InstanceLaunchedStatus {
     NotStarted,
     StartTimeout(u64),
     WaitingFD,
     Ready,
     Failed,
-    Exited
+    Exited,
 }
 
 impl std::fmt::Display for InstanceLaunchedStatus {
@@ -92,25 +92,19 @@ impl std::fmt::Display for InstanceLaunchedStatus {
     }
 }
 
-pub struct InstanceSpecificHandler {
-    // pub pause_between_starts: Option<f64>
-    // I dont remember why I added this.
-}
-
 pub struct Instance {
     pub id: InstanceId,
     pub devices: Vec<DeviceRefrence>,
     pub profname: String,
     pub audio_device: Option<String>,
     pub color: Color32,
-    pub inst_handler_settings: InstanceSpecificHandler,
 
-    pub launch_data: Option<InstanceLaunched>
+    pub launch_data: Option<InstanceLaunched>,
 }
 
 // Fn is_alive (used to prevent rendering in layout, but without removing form display vec)
-use nix::libc::FIONREAD;
 use nix::ioctl_read_bad;
+use nix::libc::FIONREAD;
 use std::os::unix::io::RawFd;
 ioctl_read_bad!(fionread, FIONREAD, nix::libc::c_int);
 fn bytes_available(fd: RawFd) -> nix::Result<i32> {
@@ -120,7 +114,6 @@ fn bytes_available(fd: RawFd) -> nix::Result<i32> {
     }
     Ok(n)
 }
-
 
 impl Instance {
     pub fn edit_ui(&mut self, ui: &mut egui::Ui, tile_rect: egui::Rect) -> InstanceAction {
@@ -184,9 +177,18 @@ impl Instance {
         action
     }
 
-    pub fn start_instance(&mut self, next_timeout: &mut Instant, upper_launch_data: &DisplayLaunched, position: WindowPosition, input_handler: Arc<Mutex<InputStateInner>>, handler: Handler, party_conf: PartyConfig) {
-        if self.launch_data.is_some() {return;}
-
+    pub fn start_instance(
+        &mut self,
+        next_timeout: &mut Instant,
+        upper_launch_data: &DisplayLaunched,
+        position: WindowPosition,
+        input_handler: Arc<Mutex<InputStateInner>>,
+        handler: Handler,
+        party_conf: PartyConfig,
+    ) {
+        if self.launch_data.is_some() {
+            return;
+        }
 
         if let Some(delay) = handler.pause_between_starts {
             *next_timeout += Duration::from_secs_f64(delay);
@@ -214,13 +216,10 @@ impl Instance {
             input_events: Arc::new(Mutex::new(Vec::new())),
 
             preview_frame: None,
-
         });
-
     }
 
     pub fn running_ui(&mut self, ui: &mut egui::Ui, tile_rect: egui::Rect) {
-
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt(self.id)
@@ -233,7 +232,10 @@ impl Instance {
 
                 let update_response = self.post_launch_update();
                 if update_response != InstanceLaunchedStatus::Ready {
-                    if matches!(update_response, InstanceLaunchedStatus::StartTimeout(_) | InstanceLaunchedStatus::WaitingFD) {
+                    if matches!(
+                        update_response,
+                        InstanceLaunchedStatus::StartTimeout(_) | InstanceLaunchedStatus::WaitingFD
+                    ) {
                         ui.request_repaint_after_secs(0.1);
                     }
 
@@ -243,11 +245,18 @@ impl Instance {
 
                 // TODO REPLACE WITH REAL DRAW CALLS!
                 // ui.centered_and_justified(|ui| ui.label("READY!!"));
-                if let Some(a) = &mut self.launch_data && let Some(b) = &mut a.stream_view {
-                    let _ = b.ui(ui, egui::Vec2::new(ui.available_width(), ui.available_height())).inspect_err(|e| eprintln!("Ignoring error: {e}"));
+                if let Some(a) = &mut self.launch_data
+                    && let Some(b) = &mut a.stream_view
+                {
+                    let _ = b
+                        .ui(
+                            ui,
+                            egui::Vec2::new(ui.available_width(), ui.available_height()),
+                        )
+                        .inspect_err(|e| eprintln!("Ignoring error: {e}"));
                 }
-
-        });
+            },
+        );
     }
 
     pub fn post_launch_update(&mut self) -> InstanceLaunchedStatus {
@@ -263,27 +272,34 @@ impl Instance {
         }
 
         if launch_data.start_instant > now {
-            return InstanceLaunchedStatus::StartTimeout((launch_data.start_instant-now).as_secs());
+            return InstanceLaunchedStatus::StartTimeout(
+                (launch_data.start_instant - now).as_secs(),
+            );
         }
 
         if launch_data.gamescope_proc.is_none() {
             if let Err(launch_fail_msg) = self.launch_game(now) {
                 eprintln!("Gamescope launch failed: {:?}", launch_fail_msg);
-                let Some(ref mut launch_data) = self.launch_data else {return InstanceLaunchedStatus::NotStarted;};
+                let Some(ref mut launch_data) = self.launch_data else {
+                    return InstanceLaunchedStatus::NotStarted;
+                };
                 launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                 return InstanceLaunchedStatus::Failed;
             }
         }
 
         // Todo fix this I dont want to attempt to unwrap multiple times if possible, but self.launch_game borrows :|
-        let Some(ref mut launch_data) = self.launch_data else {return InstanceLaunchedStatus::NotStarted;};
+        let Some(ref mut launch_data) = self.launch_data else {
+            return InstanceLaunchedStatus::NotStarted;
+        };
 
-        let Some(ref mut launch_proc) = launch_data.gamescope_proc else {return InstanceLaunchedStatus::Failed;};
+        let Some(ref mut launch_proc) = launch_data.gamescope_proc else {
+            return InstanceLaunchedStatus::Failed;
+        };
 
         if !matches!(launch_proc.0.child_pidfd.try_wait(), Ok(None)) {
-
             launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Exited);
-            
+
             if let Ok(mut input_handler) = launch_data.input_handler.lock() {
                 for ele in &mut self.devices {
                     ele.set_grabbed(&mut input_handler, false);
@@ -300,15 +316,13 @@ impl Instance {
                 return InstanceLaunchedStatus::Failed;
             }
 
-
-
             let Ok(bytes_avalib) = bytes_available(launch_proc.1.as_raw_fd()) else {
                 eprintln!("Byte length failed to request..?");
                 launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                 return InstanceLaunchedStatus::Failed;
             };
 
-            if bytes_avalib<=0 {
+            if bytes_avalib <= 0 {
                 return InstanceLaunchedStatus::WaitingFD;
             }
 
@@ -329,18 +343,13 @@ impl Instance {
 
             let readyfd_str_buf = String::from_utf8_lossy(buf);
 
-            let split_readyfd_buf = readyfd_str_buf
-                .split_whitespace()
-                .collect::<Vec<_>>();
+            let split_readyfd_buf = readyfd_str_buf.split_whitespace().collect::<Vec<_>>();
 
-            let Some(wl_display) = split_readyfd_buf
-                .get(1) else {
-                    eprintln!("Gamescope FD invlid response");
-                    launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
-                    return InstanceLaunchedStatus::Failed;
-                };
-
-
+            let Some(wl_display) = split_readyfd_buf.get(1) else {
+                eprintln!("Gamescope FD invlid response");
+                launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
+                return InstanceLaunchedStatus::Failed;
+            };
 
             let Ok(xdg_runtime_dir) = std::env::var("XDG_RUNTIME_DIR") else {
                 launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
@@ -349,28 +358,39 @@ impl Instance {
             let wayland_socket_path = std::path::PathBuf::from(xdg_runtime_dir).join(wl_display);
 
             let Ok(mut wayland_state) = GamescopeWaylandState::new(&wayland_socket_path)
-                .inspect_err(|e| eprintln!("Failed to connect to wayland server ({wayland_socket_path:#?}): {e}")) else {
-                    launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
-                    return InstanceLaunchedStatus::Failed;
-                };
+                .inspect_err(|e| {
+                    eprintln!("Failed to connect to wayland server ({wayland_socket_path:#?}): {e}")
+                })
+            else {
+                launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
+                return InstanceLaunchedStatus::Failed;
+            };
 
             // todo fix this if it matters.
-            if wayland_state.get_size().and_then(|_| {wayland_state.round_trip()}).is_err() {
+            if wayland_state
+                .get_size()
+                .and_then(|_| wayland_state.round_trip())
+                .is_err()
+            {
                 eprintln!("WL state failed to round trip");
                 launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                 return InstanceLaunchedStatus::Failed;
             }
 
-
-            let Ok(stream_view) =
-                InstanceStreamView::new(&launch_data.egl.clone(), wayland_state, launch_data.pw_sender.clone(), launch_data.pw_streams.clone(), &launch_data.ctx, launch_data.viewport_id)
-                .inspect_err(|e| eprintln!("Failed to start instance view: {e}")) else {
-                    launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
-                    return InstanceLaunchedStatus::Failed;
-                };
+            let Ok(stream_view) = InstanceStreamView::new(
+                &launch_data.egl.clone(),
+                wayland_state,
+                launch_data.pw_sender.clone(),
+                launch_data.pw_streams.clone(),
+                &launch_data.ctx,
+                launch_data.viewport_id,
+            )
+            .inspect_err(|e| eprintln!("Failed to start instance view: {e}")) else {
+                launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
+                return InstanceLaunchedStatus::Failed;
+            };
 
             launch_data.stream_view = Some(stream_view);
-
         }
 
         for evt in launch_data.input_events.lock().unwrap().drain(..) {
@@ -380,23 +400,28 @@ impl Instance {
                         launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                         return InstanceLaunchedStatus::Failed;
                     }
-                },
+                }
                 InstanceInputEvt::AddDev(path) => {
                     if launch_proc.0.bind_device(path.to_string()).is_err() {
                         launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                         return InstanceLaunchedStatus::Failed;
                     }
-                },
+                }
                 InstanceInputEvt::InputEvt(input_event) => {
-                    let Some(ref mut stream) = launch_data.stream_view else {continue};
-                    if stream.inject_input(input_event).inspect_err(|e| eprintln!("Failed to send input evt: {e}")).is_err() {
+                    let Some(ref mut stream) = launch_data.stream_view else {
+                        continue;
+                    };
+                    if stream
+                        .inject_input(input_event)
+                        .inspect_err(|e| eprintln!("Failed to send input evt: {e}"))
+                        .is_err()
+                    {
                         launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                         return InstanceLaunchedStatus::Failed;
                     }
-                },
+                }
             }
         }
-
 
         InstanceLaunchedStatus::Ready
     }
@@ -406,7 +431,9 @@ impl Instance {
     }
 
     pub fn is_alive_or_starting(&mut self) -> bool {
-        let Some(ref mut ld) = self.launch_data else {return true};
+        let Some(ref mut ld) = self.launch_data else {
+            return true;
+        };
         let is_alive = ld.last_error_dont_retry.is_none();
         if !is_alive {
             ld.stream_view = None;
@@ -416,16 +443,19 @@ impl Instance {
     }
 
     pub fn kill_game(&mut self) {
-        let Some(ref mut ld) = self.launch_data else {return};
+        let Some(ref mut ld) = self.launch_data else {
+            return;
+        };
         ld.last_error_dont_retry = Some(InstanceLaunchedStatus::Exited);
 
-        let Some(ref mut prgm) = ld.gamescope_proc else {return};
+        let Some(ref mut prgm) = ld.gamescope_proc else {
+            return;
+        };
         let _ = prgm.0.child_pidfd.signal(nix::sys::signal::Signal::SIGKILL);
 
         ld.stream_view = None;
     }
 }
-
 
 pub struct DisplayLaunched {
     pub egl: Arc<EglApi>,
@@ -453,7 +483,13 @@ impl Display {
         self.layout.windows(self.instances.len(), width, height)
     }
 
-    pub fn editor_ui(&mut self, ui: &mut egui::Ui, width: f32, height: f32, target_res: (u32, u32)) -> InstanceAction {
+    pub fn editor_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: f32,
+        height: f32,
+        target_res: (u32, u32),
+    ) -> InstanceAction {
         let top_left_cursor = ui.cursor().left_top().to_vec2();
         let layout = self.window_positions(target_res.0, target_res.1);
         let mut action: InstanceAction = InstanceAction::None;
@@ -471,19 +507,22 @@ impl Display {
             );
 
             let new_action = instance.edit_ui(ui, tile_rect);
-            if action == InstanceAction::None {action = new_action;}
+            if action == InstanceAction::None {
+                action = new_action;
+            }
         }
 
         action
     }
 
     pub fn start_display(
-        &mut self, ui: &mut egui::Ui, 
-        next_timeout: &mut Instant, 
-        viewport_id: egui::ViewportId, 
-        egl: Arc<EglApi>, 
-        pw: &PipewireInstance, 
-        mon: MonitorHandle, 
+        &mut self,
+        ui: &mut egui::Ui,
+        next_timeout: &mut Instant,
+        viewport_id: egui::ViewportId,
+        egl: Arc<EglApi>,
+        pw: &PipewireInstance,
+        mon: MonitorHandle,
         input_handler: Arc<Mutex<InputStateInner>>,
         handler: Handler,
         party_conf: PartyConfig,
@@ -499,27 +538,32 @@ impl Display {
         let mon_size = mon.size();
         let layout = self.window_positions(mon_size.width, mon_size.height);
 
-        self.instances.iter_mut().zip(layout).for_each(|(inst, position)| inst.start_instance(
-            next_timeout, 
-            &new_launch_data, 
-            position, 
-            input_handler.clone(),
-            handler.clone(),
-            party_conf.clone(),
-        ));
+        self.instances
+            .iter_mut()
+            .zip(layout)
+            .for_each(|(inst, position)| {
+                inst.start_instance(
+                    next_timeout,
+                    &new_launch_data,
+                    position,
+                    input_handler.clone(),
+                    handler.clone(),
+                    party_conf.clone(),
+                )
+            });
 
         self.launch_data = Some(new_launch_data);
 
-
-        // *next_timeout+=Duration::from_secs(5);
     }
-
 
     pub fn display_ui(&mut self, ui: &mut egui::Ui) {
         let height = ui.available_height();
         let width = ui.available_width();
         let pixels_scale = ui.pixels_per_point();
-        let target_res = ((width * pixels_scale) as u32, (height * pixels_scale) as u32); // TODO replace *10 with proper sizing stuff egui scale. We should use the display ratio [see cursor egui input], but for now just using big number.
+        let target_res = (
+            (width * pixels_scale) as u32,
+            (height * pixels_scale) as u32,
+        );
         let top_left_cursor = ui.cursor().left_top().to_vec2();
         let layout = self.window_positions(target_res.0, target_res.1);
 
@@ -541,9 +585,7 @@ impl Display {
     }
 
     pub fn is_alive(&mut self) -> bool {
-        self.instances.iter_mut().any(|i| {
-            i.is_alive_or_starting()
-        })
+        self.instances.iter_mut().any(|i| i.is_alive_or_starting())
     }
 }
 
@@ -569,7 +611,9 @@ impl Session {
     }
 
     fn all_instances_mut(&mut self) -> impl Iterator<Item = &mut Instance> {
-        self.displays.iter_mut().flat_map(|display| &mut display.instances)
+        self.displays
+            .iter_mut()
+            .flat_map(|display| &mut display.instances)
     }
 
     pub fn instance_mut_by_id(&mut self, id: InstanceId) -> Option<&mut Instance> {
@@ -589,7 +633,11 @@ impl Session {
         let id = InstanceId(self.next_instance_id);
         self.next_instance_id += 1;
         let display = self.selected_display_mut();
-        let used: Vec<Color32> = display.instances.iter().map(|instance| instance.color).collect();
+        let used: Vec<Color32> = display
+            .instances
+            .iter()
+            .map(|instance| instance.color)
+            .collect();
         let color = next_instance_color(&used);
         display.instances.push(Instance {
             id,
@@ -597,7 +645,6 @@ impl Session {
             audio_device: None,
             profname,
             color,
-            inst_handler_settings: InstanceSpecificHandler{},
             launch_data: None,
         });
         id
@@ -605,9 +652,16 @@ impl Session {
 
     pub fn remove_instance(&mut self, in_state: &mut InputStateInner, id: InstanceId) {
         for display in &mut self.displays {
-            if let Some(i) = display.instances.iter().position(|instance| instance.id == id) {
+            if let Some(i) = display
+                .instances
+                .iter()
+                .position(|instance| instance.id == id)
+            {
                 let mut instance = display.instances.remove(i);
-                instance.devices.iter_mut().for_each(|d| d.pre_drop_nofix(in_state));
+                instance
+                    .devices
+                    .iter_mut()
+                    .for_each(|d| d.pre_drop_nofix(in_state));
                 in_state.fix_users();
                 break;
             }
@@ -656,8 +710,6 @@ impl Session {
     }
 }
 
-
-
 fn dnd_drag_source<R>(
     ui: &mut egui::Ui,
     id: egui::Id,
@@ -675,8 +727,10 @@ fn dnd_drag_source<R>(
 
         if let Some(pointer_pos) = ui.ctx().pointer_interact_pos() {
             let delta = pointer_pos - response.rect.left_top() - egui::vec2(12.0, 12.0);
-            ui.ctx()
-                .transform_layer_shapes(layer_id, egui::emath::TSTransform::from_translation(delta));
+            ui.ctx().transform_layer_shapes(
+                layer_id,
+                egui::emath::TSTransform::from_translation(delta),
+            );
         }
 
         egui::InnerResponse::new(inner, response)

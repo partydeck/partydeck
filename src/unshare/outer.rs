@@ -1,15 +1,21 @@
 use std::{
-    ffi::{c_int}, fs::{File, Metadata}, os::{
-        fd::{OwnedFd}, unix::{fs::MetadataExt},
-    }, path::PathBuf, process::Command, thread::sleep, time::Duration,
+    ffi::c_int,
+    fs::{File, Metadata},
+    os::{fd::OwnedFd, unix::fs::MetadataExt},
+    path::PathBuf,
+    process::Command,
+    thread::sleep,
+    time::Duration,
 };
 
 use anyhow::{Context, bail};
 use nix::{
-    libc::{self}, sys::{
+    libc::{self},
+    sys::{
         signal,
         socket::{self, socketpair},
-    }, unistd::{ForkResult, Pid, fork},
+    },
+    unistd::{ForkResult, Pid, fork},
 };
 
 use super::helper::*;
@@ -17,15 +23,12 @@ use super::inner::fork_inner;
 
 pub struct NamespaceSetup {
     pub cmd: Command,
-    
+
     pub mounts: Vec<MountType>,
     pub isolate_tmp: bool,
 
-    // pub mount_use_fuseoverlay: bool,
-
     pub default_partydeck_mounts: bool,
 }
-
 
 #[allow(unused)]
 pub struct RemoteNamespace {
@@ -34,7 +37,6 @@ pub struct RemoteNamespace {
     // Namespace process PID, not the child inside the NS.
     namespace_child: Pid,
     namespace_child_pidfd: PidFD,
-
 
     pub child: Pid,
     pub child_pidfd: PidFD,
@@ -54,9 +56,8 @@ impl RemoteNamespace {
             socket::SockType::Stream,
             socket::SockProtocol::NetlinkRoute,
             socket::SockFlag::empty(),
-        ).context("Failed to create socketpair")?;
-
-
+        )
+        .context("Failed to create socketpair")?;
 
         match unsafe { fork()? } {
             ForkResult::Parent {
@@ -79,7 +80,8 @@ impl RemoteNamespace {
                     fds,
                 ) = message_reponse
                 {
-                    let namespace_user_file: File = fds[namespace_user_file].try_clone().unwrap().into();
+                    let namespace_user_file: File =
+                        fds[namespace_user_file].try_clone().unwrap().into();
 
                     Ok(Self {
                         namespace_child,
@@ -105,7 +107,6 @@ impl RemoteNamespace {
                 }
             }
             ForkResult::Child => {
-
                 // Unsafe to use `println!` (or `unwrap`) here. See Safety.
                 // write(std::io::stdout(), "Correct way to log stuff without crashing\n".as_bytes()).ok();
                 let socket = RpcSocket::new(sockets.1);
@@ -113,7 +114,8 @@ impl RemoteNamespace {
                 // fork_inner(&mut setup, socket).unwrap();
 
                 // Turns out we do care, this will leave the `exit` syscall to fail, and the process to be a zombie with a fake open window.
-                let _ = fork_inner(&mut setup, socket).inspect_err(|e| eprintln!("ERROR IN CONTAINER: {e:?}"));
+                let _ = fork_inner(&mut setup, socket)
+                    .inspect_err(|e| eprintln!("ERROR IN CONTAINER: {e:?}"));
 
                 unsafe { libc::_exit(0) };
             }
@@ -127,12 +129,12 @@ impl RemoteNamespace {
 
     pub fn kill_ns(&mut self) -> anyhow::Result<()> {
         self.try_kill_all_pids_inside_container(signal::Signal::SIGQUIT as i32);
-        let _ =self.remote_socket.send_message(RpcMessage::Closed)?;
+        let _ = self.remote_socket.send_message(RpcMessage::Closed)?;
 
         sleep(Duration::from_millis(20));
 
         self.try_kill_all_pids_inside_container(signal::Signal::SIGKILL as i32);
-        let _ =self.namespace_child_pidfd.signal(signal::Signal::SIGKILL);
+        let _ = self.namespace_child_pidfd.signal(signal::Signal::SIGKILL);
         self.wait_container_exit()?;
 
         Ok(())
@@ -142,26 +144,31 @@ impl RemoteNamespace {
         let dev_input_base = PathBuf::from("/dev/input").join(event);
 
         self.remote_socket
-            .send_message(RpcMessage::Mount(
-                MountType::MkFile { target: dev_input_base.clone(), fail_if_exists: false }
-            ))?;
+            .send_message(RpcMessage::Mount(MountType::MkFile {
+                target: dev_input_base.clone(),
+                fail_if_exists: false,
+            }))?;
         self.remote_socket
-            .send_message(RpcMessage::Mount(
-                MountType::Bind { target: dev_input_base.clone(), source: dev_input_base, source_inside: false}
-            ))?;
+            .send_message(RpcMessage::Mount(MountType::Bind {
+                target: dev_input_base.clone(),
+                source: dev_input_base,
+                source_inside: false,
+            }))?;
 
         Ok(())
     }
     pub fn unbind_device(&mut self, event: String) -> anyhow::Result<()> {
         let dev_input_base = PathBuf::from("/dev/input").join(event);
         self.remote_socket
-            .send_message(RpcMessage::Mount(
-                MountType::Unmount { target: dev_input_base.clone(), fail: false}
-            ))?;
+            .send_message(RpcMessage::Mount(MountType::Unmount {
+                target: dev_input_base.clone(),
+                fail: false,
+            }))?;
         self.remote_socket
-            .send_message(RpcMessage::Mount(
-                MountType::Unlink { target: dev_input_base.clone(), fail: false }
-            ))?;
+            .send_message(RpcMessage::Mount(MountType::Unlink {
+                target: dev_input_base.clone(),
+                fail: false,
+            }))?;
         Ok(())
     }
 
@@ -172,11 +179,9 @@ impl RemoteNamespace {
 
     pub fn is_pid_inside_container(&self, pid: i32) -> anyhow::Result<bool> {
         let file_metadata = File::open(format!("/proc/{pid}/ns/user"))?.metadata()?;
-        Ok(
-            self.namespace_user_file.0.dev() == file_metadata.dev() &&
-            self.namespace_user_file.0.ino() == file_metadata.ino() &&
-            true
-        )
+        Ok(self.namespace_user_file.0.dev() == file_metadata.dev()
+            && self.namespace_user_file.0.ino() == file_metadata.ino()
+            && true)
     }
 
     pub fn get_all_pids_inside_container(&self) -> anyhow::Result<Vec<i32>> {
@@ -184,7 +189,11 @@ impl RemoteNamespace {
 
         for entry in std::fs::read_dir("/proc")? {
             let entry = entry?;
-            let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|s| s.parse::<i32>().ok())
+            else {
                 continue;
             };
 
@@ -201,19 +210,19 @@ impl RemoteNamespace {
         unsafe {
             let _ = libc::kill(-self.namespace_child.as_raw(), sig);
 
-            let Ok(pids) = self.get_all_pids_inside_container() else {return};
+            let Ok(pids) = self.get_all_pids_inside_container() else {
+                return;
+            };
             for pid in pids {
                 let _ = libc::kill(pid, sig);
             }
         }
     }
-
 }
 
 impl Drop for RemoteNamespace {
     fn drop(&mut self) {
         let _ = self.kill_ns();
-
 
         // No idea, this was generated and doesnt work :P
         // SAFETY: `self` is pinned till after dropped.

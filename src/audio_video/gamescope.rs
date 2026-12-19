@@ -68,14 +68,20 @@ impl Dispatch<wl_registry::WlRegistry, ()> for GamescopeWaylandState {
         qh: &wayland_client::QueueHandle<Self>,
     ) {
         match event {
-            wl_registry::Event::Global { name, interface, version } => {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } => {
                 if interface == GamescopePipewire::interface().name {
-                    let pipewire_interface = registry.bind::<GamescopePipewire, _, _>(name, version, qh, ());
+                    let pipewire_interface =
+                        registry.bind::<GamescopePipewire, _, _>(name, version, qh, ());
                     state.pipewire_interface = Some(pipewire_interface);
                 }
 
                 if interface == GamescopeInput::interface().name {
-                    let input_interface = registry.bind::<GamescopeInput, _, _>(name, version, qh, ());
+                    let input_interface =
+                        registry.bind::<GamescopeInput, _, _>(name, version, qh, ());
                     state.input_interface = Some(input_interface);
                 }
             }
@@ -113,11 +119,22 @@ impl Dispatch<GamescopeInput, ()> for GamescopeWaylandState {
     ) {
         match event {
             gamescope_input::Event::MousePosition { x: _, y: _ } => {}
-            gamescope_input::Event::OutputSize { nestedWidth: nested_width, nestedHeight: nested_height, outputWidth: _, outputHeight: _ } => {
+            gamescope_input::Event::OutputSize {
+                nestedWidth: nested_width,
+                nestedHeight: nested_height,
+                outputWidth: _,
+                outputHeight: _,
+            } => {
                 // Nested size is what mouse coordinates are scaled against;
                 // output size is the original rendered content.
                 // Lossy, maybe fix later, but who is using a near 32 bit int screen?
-                state.latest_output_size = Rect { min: Pos2::ZERO, max: Pos2 { x: nested_width as f32, y: nested_height as f32 } };
+                state.latest_output_size = Rect {
+                    min: Pos2::ZERO,
+                    max: Pos2 {
+                        x: nested_width as f32,
+                        y: nested_height as f32,
+                    },
+                };
             }
         }
     }
@@ -126,9 +143,11 @@ impl Dispatch<GamescopeInput, ()> for GamescopeWaylandState {
 impl GamescopeWaylandState {
     pub fn new(path: &PathBuf) -> Result<Self, String> {
         // Connect to display
-        let unix_socket = std::os::unix::net::UnixStream::connect(path).map_err(|e| format!("Failed to connect to wayland socket: {e}"))?;
+        let unix_socket = std::os::unix::net::UnixStream::connect(path)
+            .map_err(|e| format!("Failed to connect to wayland socket: {e}"))?;
 
-        let conn = Connection::from_socket(unix_socket).map_err(|e| format!("Connection error in wayland setup: {e}"))?;
+        let conn = Connection::from_socket(unix_socket)
+            .map_err(|e| format!("Connection error in wayland setup: {e}"))?;
         let event_queue = Arc::new(Mutex::new(conn.new_event_queue()));
 
         let mut state = Self {
@@ -143,7 +162,9 @@ impl GamescopeWaylandState {
             event_queue: event_queue.clone(),
         };
 
-        let mut locked_event_queue = event_queue.lock().map_err(|e| format!("Failed to lock event_queue: {e}"))?;
+        let mut locked_event_queue = event_queue
+            .lock()
+            .map_err(|e| format!("Failed to lock event_queue: {e}"))?;
         let qhandle = locked_event_queue.handle();
         let display = conn.display();
 
@@ -151,19 +172,30 @@ impl GamescopeWaylandState {
         display.get_registry(&qhandle, ());
 
         // Dispatch one roundtrip to query globals
-        locked_event_queue.roundtrip(&mut state).map_err(|e| format!("Roundtrip failed: {e}"))?;
+        locked_event_queue
+            .roundtrip(&mut state)
+            .map_err(|e| format!("Roundtrip failed: {e}"))?;
 
         // Get pipewire id in second round trip.
-        locked_event_queue.roundtrip(&mut state).map_err(|e| format!("Second roundtrip failed: {e}"))?;
+        locked_event_queue
+            .roundtrip(&mut state)
+            .map_err(|e| format!("Second roundtrip failed: {e}"))?;
 
         Ok(state)
     }
 
     pub fn get_size(&mut self) -> Result<(), String> {
-        if self.last_checked_output_size.elapsed() < Duration::from_secs(5) && self.latest_output_size.is_positive() {return Ok(());}
+        if self.last_checked_output_size.elapsed() < Duration::from_secs(5)
+            && self.latest_output_size.is_positive()
+        {
+            return Ok(());
+        }
         self.last_checked_output_size = Instant::now();
 
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
         input_interface.get_output_size();
         self.has_data_to_send = true;
 
@@ -171,12 +203,15 @@ impl GamescopeWaylandState {
     }
 
     pub fn set_size(&mut self, nested: Vec2, internal: Vec2) -> Result<(), String> {
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
         input_interface.set_output_size(
             nested.x as u32,
             nested.y as u32,
             internal.x as u32,
-            internal.y as u32
+            internal.y as u32,
         );
         self.has_data_to_send = true;
 
@@ -184,7 +219,10 @@ impl GamescopeWaylandState {
     }
 
     pub fn send_key(&mut self, key: u32, down: bool) -> Result<(), String> {
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
 
         input_interface.keyboard_key(key, down as u32);
         self.has_data_to_send = true;
@@ -193,7 +231,10 @@ impl GamescopeWaylandState {
     }
 
     pub fn mouse_button(&mut self, button: u16, pressed: bool) -> Result<(), String> {
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
         /* input-event-codes.h
         #define BTN_LEFT		0x110
         #define BTN_RIGHT		0x111
@@ -208,7 +249,10 @@ impl GamescopeWaylandState {
     }
 
     pub fn mouse_set(&mut self, pos: Vec2) -> Result<(), String> {
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
         let translated_pos = self.latest_output_size.lerp_inside(pos);
         input_interface.mouse_warp(translated_pos.x as f64, translated_pos.y as f64);
 
@@ -216,15 +260,19 @@ impl GamescopeWaylandState {
         Ok(())
     }
 
-
     pub fn mouse_move_normalized(&mut self, delta: Vec2) -> Result<(), String> {
         let translated_delta = self.latest_output_size.lerp_inside(delta);
         self.mouse_move(translated_delta.to_vec2())
     }
 
     pub fn mouse_move(&mut self, delta: Vec2) -> Result<(), String> {
-        if delta == Vec2::ZERO { return Ok(()); }
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        if delta == Vec2::ZERO {
+            return Ok(());
+        }
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
 
         input_interface.mouse_motion(delta.x as f64, delta.y as f64);
 
@@ -233,9 +281,14 @@ impl GamescopeWaylandState {
     }
 
     pub fn mouse_scroll(&mut self, scroll: egui::Vec2) -> Result<(), String> {
-        if scroll == Vec2::ZERO { return Ok(()); }
+        if scroll == Vec2::ZERO {
+            return Ok(());
+        }
 
-        let input_interface = self.input_interface.as_ref().ok_or("No input interface accessable")?;
+        let input_interface = self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessable")?;
         input_interface.mouse_scroll((-scroll.x * 120.) as i32, (-scroll.y * 120.) as i32); // Not best rounding here but should be fine
 
         self.has_data_to_send = true;
@@ -243,10 +296,16 @@ impl GamescopeWaylandState {
     }
 
     pub fn round_trip(&mut self) -> Result<(), String> {
-        if self.has_data_to_send == false { return Ok(()); };
+        if self.has_data_to_send == false {
+            return Ok(());
+        };
         let event_queue = self.event_queue.clone();
-        let mut locked_event_queue = event_queue.lock().map_err(|e| format!("Failed to lock event_queue: {e}"))?;
-        locked_event_queue.roundtrip(self).map_err(|e| format!("Failed to process round trip: {e}"))?;
+        let mut locked_event_queue = event_queue
+            .lock()
+            .map_err(|e| format!("Failed to lock event_queue: {e}"))?;
+        locked_event_queue
+            .roundtrip(self)
+            .map_err(|e| format!("Failed to process round trip: {e}"))?;
         // locked_event_queue.dispatch_pending(self).map_err(|e| format!("Failed to dispatch round trip: {e}"))?;
         // locked_event_queue.flush().map_err(|e| format!("Failed to process flush trip: {e}"))?;
 
@@ -277,7 +336,9 @@ impl InstanceStreamView {
         ctx: &egui::Context,
         viewport: egui::ViewportId,
     ) -> Result<Self, String> {
-        let Some(pipewire_node) = wayland_state.pipewire_node else { return Err("Failed to get pw node".to_owned()); };
+        let Some(pipewire_node) = wayland_state.pipewire_node else {
+            return Err("Failed to get pw node".to_owned());
+        };
         let video = PipewireVideo::new(egl, pipewire_node, sender, streams, ctx, viewport)
             .map_err(|e| format!("Failed to create video: {e}"))?;
 
@@ -286,50 +347,75 @@ impl InstanceStreamView {
             wayland_state,
             last_keys_down: HashSet::new(),
             last_pointer_pos: None,
-            pipewire_node
+            pipewire_node,
         })
     }
 
-    pub fn inject_input(&mut self, input: InputEvent) -> Result<(), String> { //todo absoulte positioning, and figuring out mouse buttons?
+    pub fn inject_input(&mut self, input: InputEvent) -> Result<(), String> {
+        //todo absoulte positioning, and figuring out mouse buttons?
         let evt = input.destructure();
         // self.wayland_state.send_key(translated_key, true)?
         // println!("{:#?}", evt);
         match evt {
-            evdev::EventSummary::Key(_key_event, key_code, held) => {
-                match key_code {
-                    evdev::KeyCode::BTN_LEFT | evdev::KeyCode::BTN_RIGHT | evdev::KeyCode::BTN_MIDDLE => {
-                        if held == 0 {self.wayland_state.mouse_button(key_code.0, false)?;}
-                        if held == 1 {self.wayland_state.mouse_button(key_code.0, true)?;}
-                    },
-                    _ => {
-                        if held == 0 {self.wayland_state.send_key(key_code.0 as u32, false)?;}
-                        if held == 1 {self.wayland_state.send_key(key_code.0 as u32, true)?;}
+            evdev::EventSummary::Key(_key_event, key_code, held) => match key_code {
+                evdev::KeyCode::BTN_LEFT
+                | evdev::KeyCode::BTN_RIGHT
+                | evdev::KeyCode::BTN_MIDDLE => {
+                    if held == 0 {
+                        self.wayland_state.mouse_button(key_code.0, false)?;
+                    }
+                    if held == 1 {
+                        self.wayland_state.mouse_button(key_code.0, true)?;
                     }
                 }
-                
+                _ => {
+                    if held == 0 {
+                        self.wayland_state.send_key(key_code.0 as u32, false)?;
+                    }
+                    if held == 1 {
+                        self.wayland_state.send_key(key_code.0 as u32, true)?;
+                    }
+                }
             },
-            evdev::EventSummary::RelativeAxis(_relative_axis_event, relative_axis_code, move_amt) => {
+            evdev::EventSummary::RelativeAxis(
+                _relative_axis_event,
+                relative_axis_code,
+                move_amt,
+            ) => {
                 match relative_axis_code {
                     RelativeAxisCode::REL_X => {
-                        self.wayland_state.mouse_move(Vec2 { x: move_amt as f32, y: 0.0 })?;
+                        self.wayland_state.mouse_move(Vec2 {
+                            x: move_amt as f32,
+                            y: 0.0,
+                        })?;
                     }
                     RelativeAxisCode::REL_Y => {
-                        self.wayland_state.mouse_move(Vec2 { x: 0.0, y: move_amt as f32 })?;
-
+                        self.wayland_state.mouse_move(Vec2 {
+                            x: 0.0,
+                            y: move_amt as f32,
+                        })?;
                     }
                     // RelativeAxisCode::REL_WHEEL => {
                     //     self.wayland_state.mouse_scroll(Vec2 { x: 0.0, y: move_amt as f32 })?;
                     // }
                     RelativeAxisCode::REL_WHEEL_HI_RES => {
-                        self.wayland_state.mouse_scroll(Vec2 { x: 0.0, y: move_amt as f32 / 120.0 })?;
+                        self.wayland_state.mouse_scroll(Vec2 {
+                            x: 0.0,
+                            y: move_amt as f32 / 120.0,
+                        })?;
                     }
                     RelativeAxisCode::REL_HWHEEL_HI_RES => {
-                        self.wayland_state.mouse_scroll(Vec2 { x: move_amt as f32 / 120.0, y: 0.0 })?;
+                        self.wayland_state.mouse_scroll(Vec2 {
+                            x: move_amt as f32 / 120.0,
+                            y: 0.0,
+                        })?;
                     }
                     _ => {}
                 }
-            },
-            evdev::EventSummary::AbsoluteAxis(_absolute_axis_event, _absolute_axis_code, _) => todo!(),
+            }
+            evdev::EventSummary::AbsoluteAxis(_absolute_axis_event, _absolute_axis_code, _) => {
+                todo!()
+            }
             _ => {}
         }
 
@@ -354,7 +440,11 @@ impl InstanceStreamView {
         Ok(())
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, desired_size: egui::Vec2) -> Result<egui::Response, String> {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        desired_size: egui::Vec2,
+    ) -> Result<egui::Response, String> {
         let response = self.video.ui(ui, desired_size);
 
         let current_pointer_state = response.ctx.input(|i| i.pointer.clone());
@@ -362,22 +452,24 @@ impl InstanceStreamView {
         let current_keys_down = ui.input(|i| i.keys_down.clone());
         // current_keys_down.map
 
-        let current_pointer_pos =
-            current_pointer_state.latest_pos()
+        let current_pointer_pos = current_pointer_state
+            .latest_pos()
             .filter(|pos| response.rect.contains(*pos))
-            .map(|pos|
-                (pos - response.rect.left_top()) / (response.rect.right_bottom() - response.rect.left_top())
-            );
+            .map(|pos| {
+                (pos - response.rect.left_top())
+                    / (response.rect.right_bottom() - response.rect.left_top())
+            });
 
-        let current_pointer_movement =
-            current_pointer_state.delta() /
-            (response.rect.right_bottom() - response.rect.left_top());
+        let current_pointer_movement = current_pointer_state.delta()
+            / (response.rect.right_bottom() - response.rect.left_top());
 
         // Get updated size doesnt need to be called every frame, but ¯\_( *-* )_/¯
         self.wayland_state.get_size()?;
 
         // Keys may be inacurate due to egui processing, ui.input(|ui| ui.raw.events) is closer to raw I think
-        if self.last_pointer_pos.is_none() && let Some(pointer_pos) = current_pointer_pos {
+        if self.last_pointer_pos.is_none()
+            && let Some(pointer_pos) = current_pointer_pos
+        {
             // Force pos
             self.wayland_state.mouse_set(pointer_pos)?;
 
@@ -390,7 +482,8 @@ impl InstanceStreamView {
         }
 
         if current_pointer_pos.is_some() && self.last_pointer_pos.is_some() {
-            self.wayland_state.mouse_move_normalized(current_pointer_movement)?;
+            self.wayland_state
+                .mouse_move_normalized(current_pointer_movement)?;
 
             self.update_keys_down(&current_keys_down)?;
         }
@@ -399,16 +492,20 @@ impl InstanceStreamView {
         // into every instance on screen.
         if current_pointer_pos.is_some() {
             // I have no idea how to do non-smooth scroll.
-            self.wayland_state.mouse_scroll(ui.input(|i| i.smooth_scroll_delta()))?;
+            self.wayland_state
+                .mouse_scroll(ui.input(|i| i.smooth_scroll_delta()))?;
 
-            
             for (button, code) in [
                 (egui::PointerButton::Primary, evdev::KeyCode::BTN_LEFT),
                 (egui::PointerButton::Secondary, evdev::KeyCode::BTN_RIGHT),
                 (egui::PointerButton::Middle, evdev::KeyCode::BTN_MIDDLE),
             ] {
-                if current_pointer_state.button_pressed(button) { self.wayland_state.mouse_button(code.0, true)?; }
-                if current_pointer_state.button_released(button) { self.wayland_state.mouse_button(code.0, false)?; }
+                if current_pointer_state.button_pressed(button) {
+                    self.wayland_state.mouse_button(code.0, true)?;
+                }
+                if current_pointer_state.button_released(button) {
+                    self.wayland_state.mouse_button(code.0, false)?;
+                }
             }
         }
 
@@ -443,7 +540,7 @@ pub fn egui_key_to_xkb(input_key: egui::Key) -> Option<u32> {
         Key::Paste => Key::P,
         Key::Cut => Key::X,
 
-        other => other
+        other => other,
     };
 
     match input_key {

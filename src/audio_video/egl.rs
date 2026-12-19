@@ -1,4 +1,4 @@
-use std::ffi::{c_void, CStr};
+use std::ffi::{CStr, c_void};
 use std::fmt;
 use std::sync::Arc;
 
@@ -23,8 +23,6 @@ mod sys {
     pub const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 }
 pub use sys::DRM_FORMAT_XRGB8888;
-
-
 
 // FFI function-pointer types
 
@@ -71,13 +69,17 @@ impl std::error::Error for EglError {}
 /// A live `EGLImageKHR`. Tied logically to the display it was created on.
 pub struct EglImage(*mut c_void);
 impl EglImage {
-    pub fn as_ptr(&self) -> *mut c_void {self.0}
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0
+    }
 }
 
 #[derive(Clone, Copy)]
 pub struct EglDisplay(*mut c_void);
 impl EglDisplay {
-    pub fn as_ptr(&self) -> *mut c_void {self.0}
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0
+    }
 }
 
 pub struct EglApi {
@@ -110,7 +112,10 @@ unsafe fn resolve_fn<F>(get_proc_address: &GetProcAddr, name: &str) -> Option<F>
 }
 
 impl EglApi {
-    pub fn new(gl_ctx: std::sync::Arc<glow::Context>, get_proc_address: &GetProcAddr) -> Result<Self, EglError> {
+    pub fn new(
+        gl_ctx: std::sync::Arc<glow::Context>,
+        get_proc_address: &GetProcAddr,
+    ) -> Result<Self, EglError> {
         let egl_get_current_display = unsafe {
             resolve_fn(get_proc_address, "eglGetCurrentDisplay")
                 .ok_or_else(|| EglError::MissingProc("eglGetCurrentDisplay"))?
@@ -205,6 +210,8 @@ impl EglApi {
 
     /// Destroy an image previously returned by [`Self::create_dmabuf_image`].
     pub fn destroy_image(&self, display: EglDisplay, image: EglImage) {
-        unsafe { let _ = (self.destroy_image)(display.as_ptr(), image.as_ptr()); }
+        unsafe {
+            let _ = (self.destroy_image)(display.as_ptr(), image.as_ptr());
+        }
     }
 }

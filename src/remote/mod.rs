@@ -1,4 +1,4 @@
-pub mod websocket;
+pub(crate) mod connection;
 pub mod encoder;
 pub(crate) mod rtc;
-pub(crate) mod connection;
+pub mod websocket;

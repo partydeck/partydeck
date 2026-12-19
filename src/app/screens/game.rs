@@ -85,7 +85,10 @@ fn play(state: &mut AppState) {
 
     if h.spec_ver != HANDLER_SPEC_CURRENT_VERSION {
         let (age, advice) = if h.spec_ver < HANDLER_SPEC_CURRENT_VERSION {
-            ("an older", "Updated handlers are available via the ⮋ button on the top bar.")
+            (
+                "an older",
+                "Updated handlers are available via the ⮋ button on the top bar.",
+            )
         } else {
             ("a newer", "Consider updating PartyDeck.")
         };

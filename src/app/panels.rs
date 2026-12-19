@@ -57,7 +57,10 @@ pub fn top_panel(state: &mut AppState, tab: Option<NavTab>, ui: &mut Ui) {
             #[cfg(not(feature = "update"))]
             let version_label = concat!("v", env!("CARGO_PKG_VERSION"));
 
-            ui.hyperlink_to(version_label, "https://github.com/partydeck/partydeck/releases");
+            ui.hyperlink_to(
+                version_label,
+                "https://github.com/partydeck/partydeck/releases",
+            );
             ui.add(egui::Separator::default().vertical());
             ui.hyperlink_to("⮋", "https://drive.proton.me/urls/D9HBKM18YR#zG8XC8yVy9WL")
                 .on_hover_text("Download Game Handlers");
@@ -90,7 +93,11 @@ impl LeftPanel {
                 }
                 if ui.button("⬇").clicked() {
                     if let Err(e) = import_pd2() {
-                        state.toasts.push(Severity::Error, "Couldn't import handler", e.to_string());
+                        state.toasts.push(
+                            Severity::Error,
+                            "Couldn't import handler",
+                            e.to_string(),
+                        );
                     } else {
                         state.mode.rescan_handlers();
                     }
@@ -102,7 +109,12 @@ impl LeftPanel {
         });
         ui.separator();
 
-        let AppState { mode, pending_route, toasts, .. } = state;
+        let AppState {
+            mode,
+            pending_route,
+            toasts,
+            ..
+        } = state;
         egui::ScrollArea::vertical().show(ui, |ui| {
             let Mode::Full { handlers, selected } = mode else {
                 return;
@@ -115,7 +127,8 @@ impl LeftPanel {
                             .corner_radius(2),
                     );
 
-                    let btn = ui.selectable_value(selected, i, string_clip_len(handler.display(), 25));
+                    let btn =
+                        ui.selectable_value(selected, i, string_clip_len(handler.display(), 25));
                     if btn.has_focus() {
                         btn.scroll_to_me(None);
                     }
@@ -137,7 +150,11 @@ impl LeftPanel {
                         }
                         if ui.button("Export").clicked() {
                             if let Err(err) = handler.export_pd2() {
-                                toasts.push(Severity::Error, "Couldn't export handler", err.to_string());
+                                toasts.push(
+                                    Severity::Error,
+                                    "Couldn't export handler",
+                                    err.to_string(),
+                                );
                             }
                         }
                     });
@@ -149,15 +166,20 @@ impl LeftPanel {
     }
 
     fn removal_modal(&mut self, state: &mut AppState, ctx: &egui::Context) {
-        let Some(handler) = &self.pending_removal else { return };
+        let Some(handler) = &self.pending_removal else {
+            return;
+        };
 
-        let (confirmed, cancelled) = egui::Modal::new(egui::Id::new("remove_handler")).show(ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.heading(format!("Remove {}?", handler.display()));
-            ui.label("This permanently deletes the handler and its files.");
-            ui.add_space(8.0);
-            ui.horizontal(|ui| (ui.button("Remove").clicked(), ui.button("Cancel").clicked())).inner
-        }).inner;
+        let (confirmed, cancelled) = egui::Modal::new(egui::Id::unique("remove_handler"))
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.heading(format!("Remove {}?", handler.display()));
+                ui.label("This permanently deletes the handler and its files.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| (ui.button("Remove").clicked(), ui.button("Cancel").clicked()))
+                    .inner
+            })
+            .inner;
 
         if confirmed {
             match handler.remove_handler() {
@@ -169,7 +191,9 @@ impl LeftPanel {
                     }
                     state.toasts.push(Severity::Info, "Handler removed", "");
                 }
-                Err(e) => state.toasts.push(Severity::Error, "Couldn't remove handler", e),
+                Err(e) => state
+                    .toasts
+                    .push(Severity::Error, "Couldn't remove handler", e),
             }
         }
         if confirmed || cancelled {
@@ -187,9 +211,10 @@ pub fn right_panel(state: &mut AppState, ui: &mut Ui) {
     let input_state = state.input_state.inner();
     for path_dev in input_state.devices_ordered() {
         let dev = path_dev.1;
-        if dev.device_type() == DeviceType::Other {continue;}
+        if dev.device_type() == DeviceType::Other {
+            continue;
+        }
 
-        
         let mut dev_text = RichText::new(dev.label()).small();
 
         if !dev.enabled(&state.options.pad_filter_type) {
@@ -197,7 +222,6 @@ pub fn right_panel(state: &mut AppState, ui: &mut Ui) {
         } else if dev.has_button_held() {
             dev_text = dev_text.strong();
         }
-
 
         ui.label(dev_text).on_hover_text(
             format!("Usage count: {}\nFancy name: {}\nHash: {:016X}\nName: {:#?}\nPath: {}\nInputID: {:#?}\nUnique Name: {:#?}", 
@@ -212,18 +236,35 @@ pub fn right_panel(state: &mut AppState, ui: &mut Ui) {
         );
     }
 
-    let orphaned_devs = input_state.targets.values().filter(|target| !input_state.devices.values().any(|dev| dev.device_id == Some(target.device_id))).collect::<Vec<_>>();
-    if orphaned_devs.len()>0 {ui.separator();}
-    
+    let orphaned_devs = input_state
+        .targets
+        .values()
+        .filter(|target| {
+            !input_state
+                .devices
+                .values()
+                .any(|dev| dev.device_id == Some(target.device_id))
+        })
+        .collect::<Vec<_>>();
+    if orphaned_devs.len() > 0 {
+        ui.separator();
+    }
+
     for dev in orphaned_devs {
-        let dev_text = RichText::new(format!("Missing - {}", dev.target_name)).small().weak().color(Color32::LIGHT_GREEN);
-        ui.label(dev_text).on_hover_text(
-            format!("Usage count: {}\nFancy name: {}\nHash: {:016X}",
-                input_state.targets.get(&dev.device_id).and_then(|tar| Some(tar.users.len().to_string())).unwrap_or("Unused".to_string()),
-                dev.target_name,
-                dev.target_hash
-            )
-        );
+        let dev_text = RichText::new(format!("Missing - {}", dev.target_name))
+            .small()
+            .weak()
+            .color(Color32::LIGHT_GREEN);
+        ui.label(dev_text).on_hover_text(format!(
+            "Usage count: {}\nFancy name: {}\nHash: {:016X}",
+            input_state
+                .targets
+                .get(&dev.device_id)
+                .and_then(|tar| Some(tar.users.len().to_string()))
+                .unwrap_or("Unused".to_string()),
+            dev.target_name,
+            dev.target_hash
+        ));
     }
 
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {

@@ -14,7 +14,9 @@ pub struct ProfilesScreen {
 
 impl Screen for ProfilesScreen {
     fn panels(&self, state: &AppState) -> Panels {
-        Panels::standard(state).tab(NavTab::Profiles).bottom(Panels::INFO_HEIGHT)
+        Panels::standard(state)
+            .tab(NavTab::Profiles)
+            .bottom(Panels::INFO_HEIGHT)
     }
 
     fn bottom_panel(&mut self, _state: &mut AppState, ui: &mut Ui) {
@@ -31,7 +33,11 @@ impl Screen for ProfilesScreen {
                 for profile in &state.profiles {
                     if ui.selectable_label(false, profile).clicked() {
                         if let Err(e) = open_dir(&PATH_PARTY.join("profiles").join(profile)) {
-                            state.toasts.push(Severity::Error, "Couldn't open profile directory", e);
+                            state.toasts.push(
+                                Severity::Error,
+                                "Couldn't open profile directory",
+                                e,
+                            );
                         }
                     };
                 }
@@ -56,7 +62,7 @@ impl ProfilesScreen {
         };
 
         let mut close = false;
-        egui::Modal::new(egui::Id::new("new_profile_modal")).show(ui.ctx(), |ui| {
+        egui::Modal::new(egui::Id::unique("new_profile_modal")).show(ui.ctx(), |ui| {
             ui.heading("New Profile");
             ui.separator();
             ui.label("Enter name (must be alphanumeric):");
@@ -67,7 +73,11 @@ impl ProfilesScreen {
                 if ui.add_enabled(valid, egui::Button::new("Create")).clicked() {
                     match create_profile(name) {
                         Ok(()) => state.profiles = scan_profiles(false),
-                        Err(e) => state.toasts.push(Severity::Error, "Couldn't create profile", e.to_string()),
+                        Err(e) => state.toasts.push(
+                            Severity::Error,
+                            "Couldn't create profile",
+                            e.to_string(),
+                        ),
                     }
                     close = true;
                 }

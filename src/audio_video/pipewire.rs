@@ -1,6 +1,17 @@
-use std::{collections::HashMap, sync::{Arc, Mutex, RwLock, atomic::AtomicU64}, thread::JoinHandle};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, RwLock, atomic::AtomicU64},
+    thread::JoinHandle,
+};
 
-use pipewire::{self as pw, context::ContextRc, core::CoreRc, main_loop::MainLoopRc, stream::{StreamListener, StreamRc}, types::ObjectType};
+use pipewire::{
+    self as pw,
+    context::ContextRc,
+    core::CoreRc,
+    main_loop::MainLoopRc,
+    stream::{StreamListener, StreamRc},
+    types::ObjectType,
+};
 use pw::spa;
 use spa::pod::Pod;
 
@@ -22,8 +33,12 @@ impl PipewireListener {
         let listen_id = LISTENER_ID_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
         let _ = ch.send(PipewireCommand::ConnectVid(listen_id, pw_id, cb));
-        
-        Self { ch, listen_id, pw_id }
+
+        Self {
+            ch,
+            listen_id,
+            pw_id,
+        }
     }
     pub fn pw_id(&self) -> u32 {
         self.pw_id
@@ -31,7 +46,9 @@ impl PipewireListener {
 }
 impl Drop for PipewireListener {
     fn drop(&mut self) {
-        let _ = self.ch.send(PipewireCommand::Disconnect(self.listen_id, self.pw_id));
+        let _ = self
+            .ch
+            .send(PipewireCommand::Disconnect(self.listen_id, self.pw_id));
     }
 }
 
@@ -40,7 +57,7 @@ pub enum PipewireCommand {
     Move(PipewireID, Option<PipewireID>), // May change to Option<String> instead, because I cant use the ID directly anyway.
     ConnectVid(u64, PipewireID, PwCBtype),
     Disconnect(u64, PipewireID),
-    Terminate
+    Terminate,
 }
 pub struct PipewireInstance {
     pub channel: pw::channel::Sender<PipewireCommand>,
@@ -49,7 +66,6 @@ pub struct PipewireInstance {
     pub audio_streams: Arc<RwLock<HashMap<PipewireID, PipewireAudioStream>>>,
     pub audio_sinks: Arc<RwLock<HashMap<PipewireID, PipewireAudioSink>>>,
 }
-
 
 impl PipewireInstance {
     pub fn new() -> Result<Self, std::io::Error> {
@@ -66,14 +82,25 @@ impl PipewireInstance {
         let thread = std::thread::Builder::new()
             .name("pipewire-thread".into())
             .spawn(move || {
-                if let Err(err) = pipewire_thread_inner(video_streams_clone, audio_streams_clone, audio_sinks_clone, receiver) {
+                if let Err(err) = pipewire_thread_inner(
+                    video_streams_clone,
+                    audio_streams_clone,
+                    audio_sinks_clone,
+                    receiver,
+                ) {
                     eprintln!("Pipewire thread creation error: {err}");
                 }
             })?;
-            
-        let new_instance = PipewireInstance { channel: sender, _thread: thread, video_streams, audio_streams, audio_sinks };
 
-        return Ok(new_instance)
+        let new_instance = PipewireInstance {
+            channel: sender,
+            _thread: thread,
+            video_streams,
+            audio_streams,
+            audio_sinks,
+        };
+
+        return Ok(new_instance);
     }
 }
 
@@ -84,13 +111,12 @@ impl Drop for PipewireInstance {
 }
 
 fn pipewire_thread_inner(
-    video_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>, 
+    video_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
     audio_streams: Arc<RwLock<HashMap<PipewireID, PipewireAudioStream>>>,
     audio_sinks: Arc<RwLock<HashMap<PipewireID, PipewireAudioSink>>>,
-    receiver: pipewire::channel::Receiver<PipewireCommand>
+    receiver: pipewire::channel::Receiver<PipewireCommand>,
 ) -> Result<(), pw::Error> {
     pw::init();
-
 
     let mainloop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&mainloop, None)?;
@@ -99,7 +125,8 @@ fn pipewire_thread_inner(
     let audio_callback: Arc<Mutex<Option<PwCBtype>>> = Arc::new(Mutex::new(None));
     let audio_callback_for_bind = audio_callback.clone();
 
-    let pid_connections: Arc<RwLock<HashMap<PipewireID, PID>>> = Arc::new(RwLock::new(HashMap::new()));
+    let pid_connections: Arc<RwLock<HashMap<PipewireID, PID>>> =
+        Arc::new(RwLock::new(HashMap::new()));
 
     let registry = core.get_registry_rc()?;
     let registry_for_bind = registry.clone();
@@ -111,31 +138,36 @@ fn pipewire_thread_inner(
     let audio_sinks_clone = audio_sinks.clone();
     let audio_sinks_command_clone = audio_sinks.clone();
 
-    let event_listener = registry.add_listener_local().global(move |global| {
-        let Some(props) = global.props else {return};
-        
-        let try_audio_cb = || {
-            if let Ok(mut audio_callback_lock) = audio_callback_for_bind.lock() {
-                if let Some(cb) = &mut *audio_callback_lock {
-                    cb();
-                }
-            } else {
-                eprintln!("Audio callback poisoned!");
-            };
-        };
-        
-        
-        match global.type_ {
-            ObjectType::Client => {
-                let Some(pid) = props.get("pipewire.sec.pid").and_then(|pid| pid.parse().ok()) else {return};
-                let Ok(mut pid_connections_lock) = pid_connections.write() else {
-                    eprintln!("Pipewire pid map poisoned!");
-                    return;
+    let event_listener = registry
+        .add_listener_local()
+        .global(move |global| {
+            let Some(props) = global.props else { return };
+
+            let try_audio_cb = || {
+                if let Ok(mut audio_callback_lock) = audio_callback_for_bind.lock() {
+                    if let Some(cb) = &mut *audio_callback_lock {
+                        cb();
+                    }
+                } else {
+                    eprintln!("Audio callback poisoned!");
                 };
-                pid_connections_lock.insert(global.id, pid);
-            }
-            ObjectType::Node => {
-                match props.get("media.class") {
+            };
+
+            match global.type_ {
+                ObjectType::Client => {
+                    let Some(pid) = props
+                        .get("pipewire.sec.pid")
+                        .and_then(|pid| pid.parse().ok())
+                    else {
+                        return;
+                    };
+                    let Ok(mut pid_connections_lock) = pid_connections.write() else {
+                        eprintln!("Pipewire pid map poisoned!");
+                        return;
+                    };
+                    pid_connections_lock.insert(global.id, pid);
+                }
+                ObjectType::Node => match props.get("media.class") {
                     Some("Stream/Output/Audio") => {
                         let Ok(pid_connections_lock) = pid_connections.read() else {
                             eprintln!("Pipewire pid map poisoned!");
@@ -146,92 +178,120 @@ fn pipewire_thread_inner(
                             return;
                         };
 
-                        
-                        audio_streams_lock.insert(global.id, PipewireAudioStream {
-                            id: global.id,
-                            pid: props.get("client.id").and_then(|id| id.parse().ok()).and_then(|id| pid_connections_lock.get(&id)).copied(),
-                            routed_to: None,
-                        });
+                        audio_streams_lock.insert(
+                            global.id,
+                            PipewireAudioStream {
+                                id: global.id,
+                                pid: props
+                                    .get("client.id")
+                                    .and_then(|id| id.parse().ok())
+                                    .and_then(|id| pid_connections_lock.get(&id))
+                                    .copied(),
+                                routed_to: None,
+                            },
+                        );
 
                         try_audio_cb();
-                    },
+                    }
                     Some("Audio/Sink") => {
                         let Ok(mut audio_sinks_lock) = audio_sinks.write() else {
                             eprintln!("Pipewire sinks map poisoned!");
                             return;
                         };
 
-                        let Some(name) = props.get("node.name") else {return};
-                        let Some(description) = props.get("node.description") else {return};
+                        let Some(name) = props.get("node.name") else {
+                            return;
+                        };
+                        let Some(description) = props.get("node.description") else {
+                            return;
+                        };
 
-                        audio_sinks_lock.insert(global.id, PipewireAudioSink {
-                            id: global.id,
-                            name: name.to_string(),
-                            description: description.to_string(),
-                        });
+                        audio_sinks_lock.insert(
+                            global.id,
+                            PipewireAudioSink {
+                                id: global.id,
+                                name: name.to_string(),
+                                description: description.to_string(),
+                            },
+                        );
 
                         try_audio_cb();
-                    },
+                    }
                     _ => {}
-                }
-            },
-            ObjectType::Link => {
-                let Ok(mut audio_streams_lock) = audio_streams.write() else {
-                    eprintln!("Pipewire streams map poisoned!");
-                    return;
-                };
-
-                let Some(from) = props.get("link.output.node").and_then(|id| id.parse().ok()) else {return};
-                let Some(to) = props.get("link.input.node").and_then(|id| id.parse().ok()) else {return};
-
-                let Some(modified_val) = audio_streams_lock.get_mut(&from) else {return};
-                modified_val.routed_to = Some((to, global.id));
-                
-                try_audio_cb();
-            },
-            ObjectType::Metadata => {
-                if props.get("metadata.name") == Some("default") {
-                    let Ok(mut metadata_for_registry_lock) = metadata_for_registry.write() else {
-                        eprintln!("Metadata registry poisoned!");
+                },
+                ObjectType::Link => {
+                    let Ok(mut audio_streams_lock) = audio_streams.write() else {
+                        eprintln!("Pipewire streams map poisoned!");
                         return;
                     };
 
-                    match registry_for_bind.bind(global) {
-                        Ok(metadata) => {
-                            *metadata_for_registry_lock = Some(metadata);
+                    let Some(from) = props.get("link.output.node").and_then(|id| id.parse().ok())
+                    else {
+                        return;
+                    };
+                    let Some(to) = props.get("link.input.node").and_then(|id| id.parse().ok())
+                    else {
+                        return;
+                    };
+
+                    let Some(modified_val) = audio_streams_lock.get_mut(&from) else {
+                        return;
+                    };
+                    modified_val.routed_to = Some((to, global.id));
+
+                    try_audio_cb();
+                }
+                ObjectType::Metadata => {
+                    if props.get("metadata.name") == Some("default") {
+                        let Ok(mut metadata_for_registry_lock) = metadata_for_registry.write()
+                        else {
+                            eprintln!("Metadata registry poisoned!");
+                            return;
+                        };
+
+                        match registry_for_bind.bind(global) {
+                            Ok(metadata) => {
+                                *metadata_for_registry_lock = Some(metadata);
+                            }
+                            Err(err) => eprintln!("Failed to bind default metadata: {err}"),
                         }
-                        Err(err) => eprintln!("Failed to bind default metadata: {err}"),
                     }
                 }
-            },
-            _ => {}
-        }
-    }).global_remove(move |global| {
-        let Ok(mut audio_streams_lock) = audio_streams_clone.write() else {
-            eprintln!("Pipewire streams map poisoned!");
-            return;
-        };
-        let Ok(mut audio_sinks_lock) = audio_sinks_clone.write() else {
-            eprintln!("Pipewire sinks map poisoned!");
-            return;
-        };
-        if audio_streams_lock.remove(&global).is_some() {return};
-        audio_streams_lock.iter_mut().for_each(|(_, st)| {
-            if let Some(routed_to) = st.routed_to && (routed_to.0 == global || routed_to.1 == global) {
-                st.routed_to = None;
+                _ => {}
             }
-        });
+        })
+        .global_remove(move |global| {
+            let Ok(mut audio_streams_lock) = audio_streams_clone.write() else {
+                eprintln!("Pipewire streams map poisoned!");
+                return;
+            };
+            let Ok(mut audio_sinks_lock) = audio_sinks_clone.write() else {
+                eprintln!("Pipewire sinks map poisoned!");
+                return;
+            };
+            if audio_streams_lock.remove(&global).is_some() {
+                return;
+            };
+            audio_streams_lock.iter_mut().for_each(|(_, st)| {
+                if let Some(routed_to) = st.routed_to
+                    && (routed_to.0 == global || routed_to.1 == global)
+                {
+                    st.routed_to = None;
+                }
+            });
 
-        if audio_sinks_lock.remove(&global).is_some() {return};
-    }).register();
-
+            if audio_sinks_lock.remove(&global).is_some() {
+                return;
+            };
+        })
+        .register();
 
     let loop_ref = mainloop.clone();
 
     // Keep them alive!
-    let listener_hashmap: RwLock<HashMap<PipewireID, (StreamListener<Arc<RwLock<PipewireVideoStream>>>, StreamRc)>> = RwLock::new(HashMap::new());
-
-
+    let listener_hashmap: RwLock<
+        HashMap<PipewireID, (StreamListener<Arc<RwLock<PipewireVideoStream>>>, StreamRc)>,
+    > = RwLock::new(HashMap::new());
 
     let _attached = receiver.attach(mainloop.loop_(), move |cmd| match cmd {
         PipewireCommand::SetAudioCallback(cb) => {
@@ -242,24 +302,18 @@ fn pipewire_thread_inner(
             }
         }
         PipewireCommand::Move(stream_id, sink_id_opt) => {
-
             let Ok(metadata) = default_metadata.read() else {
                 eprintln!("Metadata locked");
-                return
+                return;
             };
 
             let Some(ref metadata_inside) = *metadata else {
                 eprintln!("Metadata not set yet");
-                return
+                return;
             };
 
             let Some(sink_id) = sink_id_opt else {
-                metadata_inside.set_property(
-                    stream_id,
-                    "target.object",
-                    None,
-                    None,
-                );
+                metadata_inside.set_property(stream_id, "target.object", None, None);
                 return;
             };
 
@@ -281,7 +335,7 @@ fn pipewire_thread_inner(
                 Some("Spa:String"),
                 Some(&sink_name),
             );
-        },
+        }
         PipewireCommand::ConnectVid(listen_id, pw_id, cb) => {
             println!("Connecting to pipewire stream: {pw_id}");
 
@@ -291,9 +345,15 @@ fn pipewire_thread_inner(
             };
 
             if !streams_map.contains_key(&pw_id) {
-                let Ok(new_pw_obj) = 
-                    PipewireVideoStream::new(pw_id, loop_ref.clone(), context.clone(), core.clone())
-                    .inspect_err(|e| eprintln!("Error from pipewire connect: {e}")) else {return};
+                let Ok(new_pw_obj) = PipewireVideoStream::new(
+                    pw_id,
+                    loop_ref.clone(),
+                    context.clone(),
+                    core.clone(),
+                )
+                .inspect_err(|e| eprintln!("Error from pipewire connect: {e}")) else {
+                    return;
+                };
 
                 streams_map.insert(pw_id, new_pw_obj.0);
 
@@ -323,7 +383,7 @@ fn pipewire_thread_inner(
                 eprintln!("No stream to remove");
                 return;
             };
-            
+
             let Ok(stream_loc) = stream.read() else {
                 eprintln!("Disconnect: Pipewire response stream poisoned!");
                 return;
@@ -337,7 +397,7 @@ fn pipewire_thread_inner(
                 std::mem::drop(stream_loc); // Needed to inform the compiler that we can free our ref to streams_map
 
                 if listen_hashmap_lock.remove(&pw_id).is_none() {
-                    eprintln!("No stream to disconenct listener ({pw_id})"); 
+                    eprintln!("No stream to disconenct listener ({pw_id})");
                     return;
                 }
 
@@ -345,7 +405,7 @@ fn pipewire_thread_inner(
                 // Probably should just aquire a writer on main thread to write this, because we cant do true error handling here.
 
                 let Some(stream_removed) = streams_map.remove(&pw_id) else {
-                    eprintln!("No stream to disconenct ({pw_id})"); 
+                    eprintln!("No stream to disconenct ({pw_id})");
                     return;
                 };
 
@@ -356,7 +416,6 @@ fn pipewire_thread_inner(
 
                 stream_removed_writer.streaming = false;
             }
-
         }
         PipewireCommand::Terminate => {
             loop_ref.quit();
@@ -365,12 +424,10 @@ fn pipewire_thread_inner(
 
     mainloop.run();
 
-
     drop(event_listener);
 
     Ok(())
 }
-
 
 // Audio code.
 
@@ -378,7 +435,7 @@ fn pipewire_thread_inner(
 pub struct PipewireAudioStream {
     pub id: PipewireID,
     pub pid: Option<PID>,
-    pub routed_to: Option<(PipewireID, u32)>, // Stores the link being used, so when its closed, we mark as none. 
+    pub routed_to: Option<(PipewireID, u32)>, // Stores the link being used, so when its closed, we mark as none.
 }
 #[derive(Debug, Clone)]
 pub struct PipewireAudioSink {
@@ -388,7 +445,6 @@ pub struct PipewireAudioSink {
 }
 
 // Below is video only code.
-
 
 /// One imported DMA-BUF frame, as delivered by the process callback.
 #[derive(Clone, Copy)]
@@ -417,8 +473,14 @@ impl PipewireVideoStream {
         pw_id_target: PipewireID,
         _mainloop: MainLoopRc,
         _context: ContextRc,
-        core: CoreRc
-    ) -> Result<(Arc<RwLock<PipewireVideoStream>>, (StreamListener<Arc<RwLock<PipewireVideoStream>>>, StreamRc)), Box<dyn std::error::Error>> {
+        core: CoreRc,
+    ) -> Result<
+        (
+            Arc<RwLock<PipewireVideoStream>>,
+            (StreamListener<Arc<RwLock<PipewireVideoStream>>>, StreamRc),
+        ),
+        Box<dyn std::error::Error>,
+    > {
         let stream = StreamRc::new(
             core,
             "gamescope-dmabuf-capture",
@@ -435,78 +497,72 @@ impl PipewireVideoStream {
             },
         )?;
 
-        let new_stream_metadata = Arc::new(RwLock::new(
-            PipewireVideoStream {
-                id: pw_id_target,
-                streaming: false,
+        let new_stream_metadata = Arc::new(RwLock::new(PipewireVideoStream {
+            id: pw_id_target,
+            streaming: false,
 
-                latest_frame: None,
+            latest_frame: None,
 
-                spa_format_latest: Default::default(),
+            spa_format_latest: Default::default(),
 
-                listeners: Arc::new(Mutex::new(HashMap::new())),
-            }
-        ));
-
+            listeners: Arc::new(Mutex::new(HashMap::new())),
+        }));
 
         let stream_metadata_clone = new_stream_metadata.clone();
-
 
         let _listener = stream
             .add_local_listener_with_user_data(stream_metadata_clone)
             .state_changed(move |_stream, stream_metadata, _old, new| {
                 use pw::stream::StreamState;
                 // println!("STATE CHANGED! {new:?}");
-                
 
-                let mut write_pw_stream = stream_metadata.write().unwrap(); 
+                let mut write_pw_stream = stream_metadata.write().unwrap();
                 write_pw_stream.streaming = matches!(new, StreamState::Streaming);
                 if write_pw_stream.streaming {
                     write_pw_stream.latest_frame = None;
                 }
             })
-            .param_changed(move |stream: &pipewire::stream::Stream, stream_metadata, fmt_id, param| {
-                // TODO watch out, if this gets called after the stream is dropped, we may have been moved off our target ID.
-                // println!("PARAM CHANGED!");
-                let Some(param) = param else { return };
-                if fmt_id != spa::param::ParamType::Format.as_raw() {
-                    return;
-                }
+            .param_changed(
+                move |stream: &pipewire::stream::Stream, stream_metadata, fmt_id, param| {
+                    // TODO watch out, if this gets called after the stream is dropped, we may have been moved off our target ID.
+                    // println!("PARAM CHANGED!");
+                    let Some(param) = param else { return };
+                    if fmt_id != spa::param::ParamType::Format.as_raw() {
+                        return;
+                    }
 
-                let Ok((media_type, media_subtype)) =
-                    spa::param::format_utils::parse_format(param)
-                else {
-                    return;
-                };
-                if media_type != spa::param::format::MediaType::Video
-                    || media_subtype != spa::param::format::MediaSubtype::Raw
-                {
-                    return;
-                }
+                    let Ok((media_type, media_subtype)) =
+                        spa::param::format_utils::parse_format(param)
+                    else {
+                        return;
+                    };
+                    if media_type != spa::param::format::MediaType::Video
+                        || media_subtype != spa::param::format::MediaSubtype::Raw
+                    {
+                        return;
+                    }
 
-                let mut write_pw_stream = stream_metadata.write().unwrap();
-                if write_pw_stream.id != pw_id_target {
-                    write_pw_stream.latest_frame = None;
-                    println!("Erased stream when it was tried to be moved");
-                    return;
-                } // Only connect to our ID, DONT FALLBACK
+                    let mut write_pw_stream = stream_metadata.write().unwrap();
+                    if write_pw_stream.id != pw_id_target {
+                        write_pw_stream.latest_frame = None;
+                        println!("Erased stream when it was tried to be moved");
+                        return;
+                    } // Only connect to our ID, DONT FALLBACK
 
-                if write_pw_stream.spa_format_latest.parse(param).is_err() {
-                    return;
-                }
+                    if write_pw_stream.spa_format_latest.parse(param).is_err() {
+                        return;
+                    }
 
-                // println!("PARAM CHANGED TO PASSING VALUE!! {} - {}, {:?}, {:?}, {:?}", write_pw_stream.id, pw_id_target, write_pw_stream.spa_format_latest, media_type, media_subtype);
+                    // println!("PARAM CHANGED TO PASSING VALUE!! {} - {}, {:?}, {:?}, {:?}", write_pw_stream.id, pw_id_target, write_pw_stream.spa_format_latest, media_type, media_subtype);
 
-
-                // Reply with our buffer requirements, asking for DMA-BUF memory.
-                let buffers = build_buffers_param();
-                if let Some(pod) = Pod::from_bytes(&buffers) {
-                    let mut params = [pod];
-                    let _ = stream.update_params(&mut params);
-                }
-
-                
-            })
+                    // Reply with our buffer requirements, asking for DMA-BUF memory.
+                    let buffers = build_buffers_param();
+                    if let Some(pod) = Pod::from_bytes(&buffers) {
+                        let mut params = [pod];
+                        let _ = stream.update_params(&mut params);
+                    }
+                },
+            )
             .process(move |stream: &pipewire::stream::Stream, stream_metadata| {
                 // Drain to the newest available buffer; reassigning `newest` drops
                 // (and thereby re-queues) the previous one.
@@ -556,7 +612,7 @@ impl PipewireVideoStream {
                 });
 
                 // Get before drop, but drop so the funcs can lock us again to get the frame data.
-                let listeners = write_pw_stream.listeners.clone(); 
+                let listeners = write_pw_stream.listeners.clone();
 
                 drop(write_pw_stream);
 
@@ -565,7 +621,6 @@ impl PipewireVideoStream {
                 }
             })
             .register()?;
-
 
         let values = build_enum_format();
         let Some(pod) = Pod::from_bytes(&values) else {
@@ -584,11 +639,6 @@ impl PipewireVideoStream {
     }
 }
 
-
-
-
-
-
 /// Serialize a POD `Value` to bytes.
 fn serialize_pod(value: &spa::pod::Value) -> Vec<u8> {
     spa::pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), value)
@@ -600,9 +650,9 @@ fn serialize_pod(value: &spa::pod::Value) -> Vec<u8> {
 /// Build the EnumFormat filter: BGRx, LINEAR modifier (mandatory on gamescope's
 /// side), permissive size and framerate ranges.
 fn build_enum_format() -> Vec<u8> {
+    use spa::param::ParamType;
     use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
     use spa::param::video::VideoFormat;
-    use spa::param::ParamType;
     use spa::utils::{Fraction, Rectangle, SpaTypes};
 
     let obj = spa::pod::object!(
@@ -655,8 +705,8 @@ fn build_enum_format() -> Vec<u8> {
 /// `as_raw()` wrapper), so this is constructed directly rather than via the
 /// `property!` macro.
 fn build_buffers_param() -> Vec<u8> {
-    use spa::pod::{Object, Property, PropertyFlags, Value};
     use spa::param::ParamType;
+    use spa::pod::{Object, Property, PropertyFlags, Value};
     use spa::utils::SpaTypes;
 
     let datatype_mask = 1i32 << (spa::sys::SPA_DATA_DmaBuf as i32);

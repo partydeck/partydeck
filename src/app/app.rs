@@ -1,12 +1,12 @@
+use eframe::egui;
 use std::sync::{Arc, mpsc};
-use eframe::egui::{self, Modifiers};
 
 use super::events::{AppEvent, AppEventSender};
 use super::panels;
 use super::screens::{Panels, Screen};
 use super::state::AppState;
-use crate::handler::Handler;
 use crate::audio_video::egl::EglApi;
+use crate::handler::Handler;
 
 #[cfg(feature = "update")]
 use crate::util::check_for_partydeck_update;
@@ -57,11 +57,15 @@ impl eframe::App for PartyApp {
         if !raw_input.focused {
             return;
         }
-        
+
         if !self.screen.should_capture_ctrl_c() {
-            raw_input.events.iter_mut().for_each(|evt|{
-                let egui::Event::Key { key, physical_key, pressed, repeat, modifiers } = evt else {return};
-                if !modifiers.command_only() {return};
+            raw_input.events.iter_mut().for_each(|evt| {
+                let egui::Event::Key { key, modifiers, .. } = evt else {
+                    return;
+                };
+                if !modifiers.command_only() {
+                    return;
+                };
                 match key {
                     egui::Key::X => drop(std::mem::replace(evt, egui::Event::Copy)),
                     egui::Key::C => drop(std::mem::replace(evt, egui::Event::Copy)),
@@ -86,7 +90,9 @@ impl eframe::App for PartyApp {
             if pin != self.pinned_monitor {
                 match &pin {
                     Some(idx) => ctx.send_viewport_cmd(egui::ViewportCommand::SetMonitor(*idx)),
-                    None => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.launched_fullscreen)),
+                    None => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(
+                        self.launched_fullscreen,
+                    )),
                 }
                 self.pinned_monitor = pin;
             }
@@ -94,7 +100,12 @@ impl eframe::App for PartyApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let PartyApp { state, screen, left_panel, .. } = self;
+        let PartyApp {
+            state,
+            screen,
+            left_panel,
+            ..
+        } = self;
 
         let panels = screen.panels(state);
 
@@ -123,11 +134,15 @@ impl eframe::App for PartyApp {
         }
 
         if let Some(height) = panels.bottom {
-            egui::Panel::bottom("bottom_panel").exact_size(height).show(ui, |ui| {
-                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    screen.bottom_panel(state, ui);
+            egui::Panel::bottom("bottom_panel")
+                .exact_size(height)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            screen.bottom_panel(state, ui);
+                        });
                 });
-            });
         }
 
         let central = match panels == Panels::default() {

@@ -19,7 +19,11 @@ pub struct SessionScreen {
 
 impl SessionScreen {
     pub fn new(session_data: Session, handler: Handler) -> Self {
-        Self{ session_data: Arc::new(Mutex::new(session_data)), has_started: false, handler }
+        Self {
+            session_data: Arc::new(Mutex::new(session_data)),
+            has_started: false,
+            handler,
+        }
     }
 }
 
@@ -30,25 +34,27 @@ impl Screen for SessionScreen {
 
         if !self.has_started {
             #[cfg(feature = "remote")]
-            state.remote_con.update_session_data(Some(self.session_data.clone()));
+            state
+                .remote_con
+                .update_session_data(Some(self.session_data.clone()));
 
             self.has_started = true;
             let next_timeout = &mut Instant::now();
-            
-            for (idx, display) in session_data.displays.iter_mut().enumerate()  {
-                let title = format!("PartyDeck - {}", idx+1);
-                // state.egl;
-                let Some(ref pipewire_st) = state.pipewire else {
-                    return //TODO replace this
-                };
+
+            for (idx, display) in session_data.displays.iter_mut().enumerate() {
+                let title = format!("PartyDeck - {}", idx + 1);
                 
+                let Some(ref pipewire_st) = state.pipewire else {
+                    return; //TODO replace this
+                };
+
                 display.start_display(
-                    ui, 
-                    next_timeout, 
-                    egui::ViewportId::from_hash_of(&title), 
-                    state.egl.clone(), 
-                    pipewire_st, 
-                    state.monitors[display.monitor_idx].clone(), 
+                    ui,
+                    next_timeout,
+                    egui::ViewportId::from_hash_of(&title),
+                    state.egl.clone(),
+                    pipewire_st,
+                    state.monitors[display.monitor_idx].clone(),
                     state.input_state.clone_inner(),
                     self.handler.clone(),
                     state.options.clone(),
@@ -57,7 +63,6 @@ impl Screen for SessionScreen {
             println!("Starting display!");
         }
 
-
         ui.label("Running :D!");
         if ui.button("Murder the games").clicked() {
             for display in session_data.displays.iter_mut() {
@@ -65,17 +70,18 @@ impl Screen for SessionScreen {
             }
         }
 
-
         let mut has_alive_session = false;
         for (idx, display) in session_data.displays.iter_mut().enumerate() {
             // println!("Alive: {}", );
-            if !display.is_alive() {continue;}
+            if !display.is_alive() {
+                continue;
+            }
 
             has_alive_session = true;
-            // display.instances.iter().any(|i| let Some(a) = i.launch_data && let Some(proc_dat) = a.gamescope_proc && proc_dat.0.refr().try_wait().unwrap().is_some())
+            
             let cloned_session_data_arc = session_data_arc.clone();
             let toasts = state.toasts.clone();
-            let title = format!("PartyDeck - {}", idx+1);
+            let title = format!("PartyDeck - {}", idx + 1);
             ui.ctx().show_viewport_deferred(
                 egui::ViewportId::from_hash_of(&title),
                 egui::ViewportBuilder::default()
@@ -83,19 +89,19 @@ impl Screen for SessionScreen {
                     .with_monitor(display.monitor_idx)
                     .with_fullscreen(true),
                 move |ui, _class| {
-                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                        display_ui(ui, cloned_session_data_arc.clone(), &toasts, idx);
-                    });
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ui, |ui| {
+                            display_ui(ui, cloned_session_data_arc.clone(), &toasts, idx);
+                        });
                 },
             );
         }
 
-
         // Move audio devices, I shouldn't have this code here probably, but it works.
-        if 
-            let Some(pw) = &state.pipewire && 
-            let Ok(streams) = pw.audio_streams.read() &&
-            let Ok(sinks) = pw.audio_sinks.read() 
+        if let Some(pw) = &state.pipewire
+            && let Ok(streams) = pw.audio_streams.read()
+            && let Ok(sinks) = pw.audio_sinks.read()
         {
             let mut sinks_by_discription = HashMap::new();
             for sink in sinks.values() {
@@ -103,19 +109,29 @@ impl Screen for SessionScreen {
             }
 
             'stream_break: for stream in streams.values() {
-                let Some(stream_pid) = stream.pid else {continue};
-                
+                let Some(stream_pid) = stream.pid else {
+                    continue;
+                };
+
                 for display in &session_data.displays {
                     for inst in &display.instances {
-                        let Some(ld) = &inst.launch_data else {continue};
-                        let Some(ns) = &ld.gamescope_proc else {continue};
+                        let Some(ld) = &inst.launch_data else {
+                            continue;
+                        };
+                        let Some(ns) = &ld.gamescope_proc else {
+                            continue;
+                        };
                         if matches!(ns.0.is_pid_inside_container(stream_pid), Ok(true)) {
-                            let target_route = inst.audio_device.as_ref().and_then(|dev| sinks_by_discription.get(dev).cloned());
-                            if
-                                target_route != None &&
-                                target_route != stream.routed_to.map(|route| route.0)
+                            let target_route = inst
+                                .audio_device
+                                .as_ref()
+                                .and_then(|dev| sinks_by_discription.get(dev).cloned());
+                            if target_route != None
+                                && target_route != stream.routed_to.map(|route| route.0)
                             {
-                                let _ = pw.channel.send(PipewireCommand::Move(stream.id, target_route));
+                                let _ = pw
+                                    .channel
+                                    .send(PipewireCommand::Move(stream.id, target_route));
                                 // println!("Moved pw channel!");
                             }
                             break 'stream_break;
@@ -125,17 +141,15 @@ impl Screen for SessionScreen {
             }
         }
 
-
-
         if !has_alive_session {
             let mut input_state = state.input_state.inner();
-            session_data.displays.iter_mut().for_each(
-                |d| d.instances.iter_mut().for_each(
-                    |i| i.devices.iter_mut().for_each(|dev| {
+            session_data.displays.iter_mut().for_each(|d| {
+                d.instances.iter_mut().for_each(|i| {
+                    i.devices.iter_mut().for_each(|dev| {
                         dev.pre_drop(&mut input_state);
                     })
-                )
-            );
+                })
+            });
 
             #[cfg(feature = "remote")]
             state.remote_con.update_session_data(None);
@@ -155,7 +169,9 @@ fn display_ui(ui: &mut egui::Ui, session_data: Arc<Mutex<Session>>, _toasts: &To
     let display = &mut session_data.displays[idx];
     display.display_ui(ui);
 
-    if !display.is_alive() {ui.request_repaint_of(egui::ViewportId::ROOT);} // TODO can be optimized into display_ui func.
+    if !display.is_alive() {
+        ui.request_repaint_of(egui::ViewportId::ROOT);
+    } // TODO can be optimized into display_ui func.
     if ui.input(|i| i.viewport().close_requested()) {
         for inst in display.instances.iter_mut() {
             inst.kill_game();

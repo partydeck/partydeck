@@ -20,7 +20,6 @@ pub struct InstancesScreen {
     show_bottom_panel: bool,
 }
 
-
 impl Screen for InstancesScreen {
     fn panels(&self, state: &AppState) -> Panels {
         Panels {
@@ -38,7 +37,10 @@ impl Screen for InstancesScreen {
             ui.heading("Instances");
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(state.can_launch(), egui::Button::new("Launch")).clicked() {
+                if ui
+                    .add_enabled(state.can_launch(), egui::Button::new("Launch"))
+                    .clicked()
+                {
                     self.launch(state);
                 }
                 ui.toggle_value(&mut self.show_right_panel, "🎮")
@@ -46,7 +48,6 @@ impl Screen for InstancesScreen {
                 ui.toggle_value(&mut self.show_bottom_panel, "🛠")
                     .on_hover_text("Display controls");
 
-                // ui.toggle_value(&mut self.show_remote_popup, "\u{01F5A7}");
                 #[cfg(feature = "remote")]
                 {
                     let button_response = ui.button("\u{01F5A7}");
@@ -57,48 +58,51 @@ impl Screen for InstancesScreen {
                             child: egui::Align2::CENTER_TOP,
                         })
                         .show(|ui| {
+                            let remote_state = state.remote_con.inner.lock().unwrap();
+                            ui.label("Remote connection");
 
-                        let remote_state = state.remote_con.inner.lock().unwrap();
-                        ui.label("Remote connection");
-                        // todo position on side not full width?
-                        // todo hook up
+                            let button_text = match remote_state.status {
+                                WebsocketConnectionStatus::Connected => "Disconnect",
+                                WebsocketConnectionStatus::Disconnected => "Connect",
+                                WebsocketConnectionStatus::Connecting => "Connecting...",
+                                WebsocketConnectionStatus::Disconnecting => "Disconnecting...",
+                            };
 
-                        let button_text = match remote_state.status {
-                            WebsocketConnectionStatus::Connected => "Disconnect",
-                            WebsocketConnectionStatus::Disconnected => "Connect",
-                            WebsocketConnectionStatus::Connecting => "Connecting...",
-                            WebsocketConnectionStatus::Disconnecting => "Disconnecting...",
-                        };
+                            if ui.button(button_text).clicked() {
+                                if let Some(action) = match remote_state.status {
+                                    WebsocketConnectionStatus::Connected => {
+                                        Some(crate::remote::websocket::RemoteCommand::Disconnect)
+                                    }
+                                    WebsocketConnectionStatus::Disconnected => {
+                                        Some(crate::remote::websocket::RemoteCommand::Connect(
+                                            state.options.websocket_server.clone(),
+                                        ))
+                                    }
+                                    WebsocketConnectionStatus::Connecting => None,
+                                    WebsocketConnectionStatus::Disconnecting => None,
+                                } {
+                                    let _ = state.remote_con.channel.send(action);
+                                }
+                            };
 
-                        if ui.button(button_text).clicked() {
-
-                            if let Some(action) = match remote_state.status {
-                                WebsocketConnectionStatus::Connected => Some(crate::remote::websocket::RemoteCommand::Disconnect),
-                                WebsocketConnectionStatus::Disconnected => Some(crate::remote::websocket::RemoteCommand::Connect(state.options.websocket_server.clone())),
-                                WebsocketConnectionStatus::Connecting => None,
-                                WebsocketConnectionStatus::Disconnecting => None,
-                            } {
-                                let _ = state.remote_con.channel.send(action);
+                            if let Some(code) = &remote_state.code {
+                                ui.label(format!("Code: {code}",)); // Not connected, Connecting..., Current code: XXXXXX
                             }
-                            
-                        };
 
-                        if let Some(code) = &remote_state.code {
-                            ui.label(format!("Code: {code}", )); // Not connected, Connecting..., Current code: XXXXXX
-                        }
+                            let clients = remote_state
+                                .client_count
+                                .load(std::sync::atomic::Ordering::Relaxed);
+                            if clients > 0 {
+                                ui.label(format!("Clients: {clients}"));
 
-                        let clients = remote_state.client_count.load(std::sync::atomic::Ordering::Relaxed);
-                        if clients > 0 {
-                            ui.label(format!("Clients: {clients}"));
-
-                            // Todo make this work lol
-                            // if ui.button("Kick clients").clicked() {
-                            //     state.remote_con.channel.send(
-                            //         crate::remote::websocket::RemoteCommand::KickAll
-                            //     );
-                            // }
-                        }
-                    })
+                                // Todo make this work lol
+                                // if ui.button("Kick clients").clicked() {
+                                //     state.remote_con.channel.send(
+                                //         crate::remote::websocket::RemoteCommand::KickAll
+                                //     );
+                                // }
+                            }
+                        })
                 }
             });
         });
@@ -135,7 +139,11 @@ impl Screen for InstancesScreen {
                     let is_last = state.session.selected + 1 == state.session.displays.len();
                     let can_create_display = !state.session.selected_display().is_empty();
                     let label = if is_last {
-                        if can_create_display { "✚" } else { "\u{01F6AB}" }
+                        if can_create_display {
+                            "✚"
+                        } else {
+                            "\u{01F6AB}"
+                        }
                     } else {
                         "➡"
                     };
@@ -172,7 +180,8 @@ impl InstancesScreen {
         self.edit_modal = None;
     }
 
-    fn launch(&mut self, state: &mut AppState) { // We shouldnt use active_handler, we should have that be part of this instances session. Should be &self.handler
+    fn launch(&mut self, state: &mut AppState) {
+        // We shouldnt use active_handler, we should have that be part of this instances session. Should be &self.handler
         let Some(handler) = state.mode.active_handler() else {
             return;
         };
@@ -180,18 +189,6 @@ impl InstancesScreen {
         let cfg = state.options.clone();
         let _ = save_cfg(&cfg);
         state.pending_route = Some(Route::Session(std::mem::take(&mut state.session), handler));
-        // state.active_session
-        // let devices: Vec<DeviceInfo> = state.input_devices.iter().map(|device| device.info()).collect();
-        // // TODO REPLACE!
-        // let plan = Arc::new(LaunchPlan::build(&state.session, &state.monitors, devices, &cfg));
-
-        // state.active_session = Some(plan.clone());
-        // state.pending_route = Some(Route::Session(plan.clone()));
-
-
-
-        // TODO REPLACE!
-        // spawn_launch_worker(&state.events, handler, plan, cfg);
     }
 
     fn open_new_instance(&mut self, state: &mut AppState) {
@@ -211,7 +208,7 @@ impl InstancesScreen {
                 .corner_radius(2)
                 .show(ui, |ui| {
                     let monitor = &state.monitors[state.session.selected_display().monitor_idx];
-                    let monitor_res = monitor.size();//.to_logical(monitor.scale_factor()); // TODO check if we should be using logical.
+                    let monitor_res = monitor.size(); //.to_logical(monitor.scale_factor()); // TODO check if we should be using logical.
                     let target_res = (monitor_res.width, monitor_res.height);
                     let aspect_ratio = target_res.0 as f32 / target_res.1 as f32;
                     let height = (ui.available_width() / aspect_ratio).min(ui.available_height());
@@ -225,7 +222,9 @@ impl InstancesScreen {
                         ui.vertical_centered(|ui| {
                             ui.add_space((ui.available_height() / 2.0 - 15.0).max(0.0));
                             ui.label("No instances, click \"New instance\" to add.");
-                            if state.session.displays.len() > 1 && ui.button("Remove display").clicked() {
+                            if state.session.displays.len() > 1
+                                && ui.button("Remove display").clicked()
+                            {
                                 remove_display = true;
                             }
                         });
@@ -242,12 +241,13 @@ impl InstancesScreen {
 
     fn apply_instance_action(&mut self, state: &mut AppState, action: InstanceAction) {
         match action {
-            InstanceAction::None => {},
+            InstanceAction::None => {}
             InstanceAction::Edit(id) => self.edit_modal = Some(id),
             InstanceAction::Remove(id) => {
-                state.session.remove_instance(&mut state.input_state.inner(), id);
+                state
+                    .session
+                    .remove_instance(&mut state.input_state.inner(), id);
                 self.clear_selections();
-
             }
             InstanceAction::Swap(a, b) => state.session.swap(a, b),
         }
@@ -256,7 +256,11 @@ impl InstancesScreen {
     fn controls(&mut self, state: &mut AppState, ui: &mut Ui) {
         let selected = state.session.selected;
         ui.add_space(4.0);
-        ui.label(format!("Display {}/{}", selected + 1, state.session.displays.len()));
+        ui.label(format!(
+            "Display {}/{}",
+            selected + 1,
+            state.session.displays.len()
+        ));
         ui.separator();
 
         if ui.button("New instance").clicked() {
@@ -269,10 +273,22 @@ impl InstancesScreen {
             egui::ComboBox::from_id_salt("setup_layout_kind")
                 .selected_text(layout_kind.to_string())
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut layout_kind, LayoutKind::Game, LayoutKind::Game.to_string());
-                    ui.selectable_value(&mut layout_kind, LayoutKind::Flat, LayoutKind::Flat.to_string());
+                    ui.selectable_value(
+                        &mut layout_kind,
+                        LayoutKind::Game,
+                        LayoutKind::Game.to_string(),
+                    );
+                    ui.selectable_value(
+                        &mut layout_kind,
+                        LayoutKind::Flat,
+                        LayoutKind::Flat.to_string(),
+                    );
                 });
-            state.session.selected_display_mut().layout.set_kind(layout_kind);
+            state
+                .session
+                .selected_display_mut()
+                .layout
+                .set_kind(layout_kind);
         });
 
         if state.monitors.len() > 1 {
@@ -280,10 +296,18 @@ impl InstancesScreen {
                 ui.label("🖵");
                 let mut monitor = state.session.selected_display().monitor_idx;
                 egui::ComboBox::from_id_salt("setup_display_monitor")
-                    .selected_text(state.monitors[monitor].name().unwrap_or("Unknown".to_owned()))
+                    .selected_text(
+                        state.monitors[monitor]
+                            .name()
+                            .unwrap_or("Unknown".to_owned()),
+                    )
                     .show_ui(ui, |ui| {
                         for (i, m) in state.monitors.iter().enumerate() {
-                            ui.selectable_value(&mut monitor, i, m.name().unwrap_or("Unknown".to_owned()));
+                            ui.selectable_value(
+                                &mut monitor,
+                                i,
+                                m.name().unwrap_or("Unknown".to_owned()),
+                            );
                         }
                     });
                 state.session.selected_display_mut().monitor_idx = monitor;
@@ -455,9 +479,7 @@ impl InstancesScreen {
 
         });
     }
-
 }
-
 
 fn device_text_color(enabled: bool, pressed: bool, already_used: bool) -> Color32 {
     match (enabled, pressed, already_used) {

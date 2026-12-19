@@ -67,7 +67,12 @@ impl Layout {
         };
     }
 
-    pub fn windows(&self, count: usize, display_width: u32, display_height: u32) -> Vec<WindowPosition> {
+    pub fn windows(
+        &self,
+        count: usize,
+        display_width: u32,
+        display_height: u32,
+    ) -> Vec<WindowPosition> {
         if count == 0 {
             return Vec::new();
         }
@@ -107,9 +112,17 @@ impl Layout {
                 ui.horizontal(|ui| {
                     ui.label("Ideal ratio");
                     ui.add_space(10.0);
-                    ui.add(egui::DragValue::new(ideal_game_width).range(1..=30).speed(0.2));
+                    ui.add(
+                        egui::DragValue::new(ideal_game_width)
+                            .range(1..=30)
+                            .speed(0.2),
+                    );
                     ui.label("x");
-                    ui.add(egui::DragValue::new(ideal_game_height).range(1..=30).speed(0.2));
+                    ui.add(
+                        egui::DragValue::new(ideal_game_height)
+                            .range(1..=30)
+                            .speed(0.2),
+                    );
                 });
             }
             Layout::Flat { split_dir_width } => {

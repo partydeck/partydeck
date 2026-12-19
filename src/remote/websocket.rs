@@ -1,14 +1,28 @@
-use std::{collections::HashMap, str::FromStr, sync::{Arc, Mutex, atomic::AtomicU64}, thread::{self, JoinHandle}, time::Duration};
+use std::{
+    collections::HashMap,
+    str::FromStr,
+    sync::{Arc, Mutex, atomic::AtomicU64},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
 use eframe::egui;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use tokio::{select, sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel}};
+use tokio::{
+    select,
+    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+};
 use tokio_tungstenite::{self, tungstenite};
 
-use crate::{app::toasts, remote::{encoder::EncoderRegistry, rtc::RemoteClient}, session::Session};
+use crate::{
+    app::toasts,
+    remote::{encoder::EncoderRegistry, rtc::RemoteClient},
+    session::Session,
+};
 
-type WsType = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type WsType =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 #[allow(unused)]
 pub enum RemoteCommand {
@@ -23,7 +37,7 @@ pub enum WebsocketConnectionStatus {
     Disconnected,
     Connecting,
     Disconnecting,
-} 
+}
 
 pub struct RemoteConnection {
     pub client_count: Arc<AtomicU64>,
@@ -33,40 +47,49 @@ pub struct RemoteConnection {
     pub inner: Arc<Mutex<RemoteConnectionInner>>,
 }
 impl RemoteConnection {
-    pub fn new(encoder: Arc<Mutex<EncoderRegistry>>, egui_ctx: egui::Context, toasts: toasts::Toasts) -> Result<Self, std::io::Error> {
+    pub fn new(
+        encoder: Arc<Mutex<EncoderRegistry>>,
+        egui_ctx: egui::Context,
+        toasts: toasts::Toasts,
+    ) -> Result<Self, std::io::Error> {
         let client_count = Arc::new(AtomicU64::new(0));
         let (send, rec) = unbounded_channel();
-        
-        let con_inner = Arc::new(Mutex::new(
-            RemoteConnectionInner{ 
-                session_data: None, 
-                code: None, 
-                status: WebsocketConnectionStatus::Disconnected, 
-                clients: HashMap::new(), 
-                encoder, 
-                egui_ctx,
-                client_count: client_count.clone()
-            }
-        ));
+
+        let con_inner = Arc::new(Mutex::new(RemoteConnectionInner {
+            session_data: None,
+            code: None,
+            status: WebsocketConnectionStatus::Disconnected,
+            clients: HashMap::new(),
+            encoder,
+            egui_ctx,
+            client_count: client_count.clone(),
+        }));
         let con_inner_clone = con_inner.clone();
-        
+
         let thread = thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
-                .build().unwrap();
+                .build()
+                .unwrap();
             rt.block_on(async {
-                RemoteConnectionInner::inner(con_inner, rec, toasts).await.unwrap()
+                RemoteConnectionInner::inner(con_inner, rec, toasts)
+                    .await
+                    .unwrap()
             });
         });
 
-        Ok(Self { thread, inner: con_inner_clone.clone(), channel: send, client_count })
+        Ok(Self {
+            thread,
+            inner: con_inner_clone.clone(),
+            channel: send,
+            client_count,
+        })
     }
 
     pub fn update_session_data(&mut self, session_data: Option<Arc<Mutex<Session>>>) {
         self.inner.lock().unwrap().session_data = session_data;
     }
 }
-
 
 pub struct RemoteConnectionInner {
     pub session_data: Option<Arc<Mutex<Session>>>,
@@ -75,11 +98,15 @@ pub struct RemoteConnectionInner {
     clients: HashMap<String, Arc<Mutex<RemoteClient>>>,
     encoder: Arc<Mutex<EncoderRegistry>>,
     egui_ctx: egui::Context,
-    pub client_count: Arc<AtomicU64>
+    pub client_count: Arc<AtomicU64>,
 }
 
 impl RemoteConnectionInner {
-    pub async fn inner(self_arc: Arc<Mutex<Self>>, mut rec: UnboundedReceiver<RemoteCommand>, toasts: toasts::Toasts) -> anyhow::Result<()> {
+    pub async fn inner(
+        self_arc: Arc<Mutex<Self>>,
+        mut rec: UnboundedReceiver<RemoteCommand>,
+        toasts: toasts::Toasts,
+    ) -> anyhow::Result<()> {
         let mut ws: Option<WsType> = None;
         let (send_ws_send_request, mut rec_ws_send_request) = unbounded_channel();
         loop {
@@ -165,19 +192,29 @@ impl RemoteConnectionInner {
                 }
 
                 ws = None;
-                
+
                 let mut self_ = self_arc.lock().unwrap();
                 self_.status = WebsocketConnectionStatus::Disconnected;
                 self_.code = None;
                 println!("Disconnected from websocket!");
-                toasts.push(toasts::Severity::Info, "Remote disconnected", "WebSocket connection closed!");
+                toasts.push(
+                    toasts::Severity::Info,
+                    "Remote disconnected",
+                    "WebSocket connection closed!",
+                );
             }
         }
     }
 
-    async fn parse_ws_message(self_arc: Arc<Mutex<Self>>, msg: tungstenite::Message, msg_resp: UnboundedSender<String>, toasts: &toasts::Toasts) -> anyhow::Result<bool> {
-        
-        let tungstenite::Message::Text(ws_text_msg) = msg else {return Ok(false)};
+    async fn parse_ws_message(
+        self_arc: Arc<Mutex<Self>>,
+        msg: tungstenite::Message,
+        msg_resp: UnboundedSender<String>,
+        toasts: &toasts::Toasts,
+    ) -> anyhow::Result<bool> {
+        let tungstenite::Message::Text(ws_text_msg) = msg else {
+            return Ok(false);
+        };
         let txt_string = ws_text_msg.to_string();
 
         let parsed_msg: WsMessage = serde_json::from_str(&txt_string)?;
@@ -186,11 +223,11 @@ impl RemoteConnectionInner {
             WsMessage::Code { code } => {
                 let mut self_ = self_arc.lock().unwrap();
                 self_.code = Some(code);
-            },
+            }
             WsMessage::Error { error } => {
                 eprintln!("WS error: {error}");
-                return Ok(true)
-            },
+                return Ok(true);
+            }
             WsMessage::Offer { offer, client_id } => {
                 let mut self_ = self_arc.lock().unwrap();
                 let encoder_clone = self_.encoder.clone();
@@ -199,32 +236,34 @@ impl RemoteConnectionInner {
                 self_.clients.insert(
                     client_id.clone(),
                     RemoteClient::new(
-                        offer, 
-                        client_id, 
-                        msg_resp, self_arc.clone(), 
-                        encoder_clone, 
-                        egui_ctx_clone, 
-                        toasts.clone(), 
-                        client_count_clone
-                    )
+                        offer,
+                        client_id,
+                        msg_resp,
+                        self_arc.clone(),
+                        encoder_clone,
+                        egui_ctx_clone,
+                        toasts.clone(),
+                        client_count_clone,
+                    ),
                 );
-            },
-            
-            WsMessage::ClientError { client_error, client_id } => todo!("{client_error}, {client_id}"),
+            }
+
+            WsMessage::ClientError {
+                client_error,
+                client_id,
+            } => todo!("{client_error}, {client_id}"),
         }
 
         Ok(false)
     }
 }
 
-
-
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type")]
 enum WsMessage {
     #[serde(rename = "code")]
     Code { code: String },
-    
+
     #[serde(rename = "error")]
     Error { error: String },
 
@@ -232,6 +271,8 @@ enum WsMessage {
     Offer { offer: String, client_id: String },
 
     #[serde(rename = "client_error")]
-    ClientError { client_error: String, client_id: String },
+    ClientError {
+        client_error: String,
+        client_id: String,
+    },
 }
-

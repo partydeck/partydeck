@@ -1,7 +1,12 @@
 use anyhow::Result;
 use nix::unistd::{dup, dup2_stderr, dup2_stdout, pipe, read};
 use std::{
-    fs::{File, OpenOptions}, io::{self, Write}, os::fd::{AsFd, OwnedFd}, path::Path, sync::{Arc, Mutex}, thread,
+    fs::{File, OpenOptions},
+    io::{self, Write},
+    os::fd::{AsFd, OwnedFd},
+    path::Path,
+    sync::{Arc, Mutex},
+    thread,
 };
 
 fn pump(
@@ -22,7 +27,9 @@ fn pump(
 
         terminal.write_all(&buf[..n])?;
 
-        let mut log = log.lock().map_err(|_| anyhow::anyhow!("log lock poisoned"))?;
+        let mut log = log
+            .lock()
+            .map_err(|_| anyhow::anyhow!("log lock poisoned"))?;
         for line in buf[..n].split_inclusive(|&b| b == b'\n') {
             if line_start {
                 log.write_all(prefix)?;
@@ -37,7 +44,11 @@ fn pump(
 
 pub fn init_logging_dup(path: impl AsRef<Path>) -> Result<()> {
     let log = Arc::new(Mutex::new(
-        OpenOptions::new().create(true).truncate(true).write(true).open(path)?,
+        OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(path)?,
     ));
 
     io::stdout().flush()?;
@@ -57,15 +68,14 @@ pub fn init_logging_dup(path: impl AsRef<Path>) -> Result<()> {
     thread::spawn(move || {
         let _ = pump(out_r, out, log_clone, b"Out: ");
     });
-    
+
     let log_clone = Arc::clone(&log);
     thread::spawn(move || {
         let _ = pump(err_r, err, log_clone, b"Err: ");
     });
 
-
-    println!("Logging started at {}",time::OffsetDateTime::now_utc());
-    println!("Local: {:?}",time::OffsetDateTime::now_local());
+    println!("Logging started at {}", time::OffsetDateTime::now_utc());
+    println!("Local: {:?}", time::OffsetDateTime::now_local());
 
     Ok(())
 }

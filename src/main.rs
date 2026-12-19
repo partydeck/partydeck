@@ -1,15 +1,15 @@
 mod app;
+mod audio_video;
 mod handler;
 mod input;
 mod launch;
 mod layout;
+mod log;
 mod paths;
 mod profiles;
 mod session;
-mod util;
-mod audio_video;
 mod unshare;
-mod log;
+mod util;
 
 #[cfg(feature = "remote")]
 mod remote;
@@ -19,12 +19,12 @@ use eframe::egui_glow::GlutinApiPreference;
 use winit::monitor::MonitorHandle;
 
 use crate::app::*;
+use crate::audio_video::egl::EglApi;
 use crate::handler::Handler;
+use crate::log::init_logging_dup;
 use crate::paths::PATH_PARTY;
 use crate::profiles::remove_guest_profiles;
 use crate::util::*;
-use crate::audio_video::egl::EglApi;
-use crate::log::init_logging_dup;
 
 fn main() -> eframe::Result {
     let _ = init_logging_dup(std::path::PathBuf::from("/tmp/PARTYDECK_LOG.txt")); // TODO replace with rotating logs.
@@ -70,14 +70,20 @@ fn main() -> eframe::Result {
     if !PATH_PARTY.join("goldberg_data").exists() {
         std::fs::create_dir_all(PATH_PARTY.join("goldberg_data/steam_settings"))
             .expect("Failed to create goldberg data!");
-        std::fs::write(PATH_PARTY.join("goldberg_data/steam_settings/auto_accept_invite.txt"), "").expect("failed to create auto_accept_invite.txt");
-        std::fs::write(PATH_PARTY.join("goldberg_data/steam_settings/auto_send_invite.txt"), "").expect("failed to create auto_send_invite.txt");
+        std::fs::write(
+            PATH_PARTY.join("goldberg_data/steam_settings/auto_accept_invite.txt"),
+            "",
+        )
+        .expect("failed to create auto_accept_invite.txt");
+        std::fs::write(
+            PATH_PARTY.join("goldberg_data/steam_settings/auto_send_invite.txt"),
+            "",
+        )
+        .expect("failed to create auto_send_invite.txt");
     }
 
     remove_guest_profiles().unwrap();
     clear_tmp().unwrap();
-
-
 
     let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
         .iter()
@@ -108,53 +114,54 @@ fn main() -> eframe::Result {
         "PartyDeck",
         options,
         Box::new(|cc| {
-
             // Hacky, but they removed this code, so I had to add it.
-            cc.egui_ctx.add_font(FontInsert::new("EMOJI_ICON", FontData::from_static(epaint_default_fonts::EMOJI_ICON), vec![
-                InsertFontFamily {
-                    family: egui::FontFamily::Proportional,
-                    priority: egui::epaint::text::FontPriority::Lowest,
-                },
-                InsertFontFamily {
-                    family: egui::FontFamily::Monospace,
-                    priority: egui::epaint::text::FontPriority::Lowest,
-                },
-            ]));
-            cc.egui_ctx.add_font(FontInsert::new("NOTO_EMOJI_REGULAR", FontData::from_static(epaint_default_fonts::NOTO_EMOJI_REGULAR), vec![
-                InsertFontFamily {
-                    family: egui::FontFamily::Proportional,
-                    priority: egui::epaint::text::FontPriority::Lowest,
-                },
-                InsertFontFamily {
-                    family: egui::FontFamily::Monospace,
-                    priority: egui::epaint::text::FontPriority::Lowest,
-                },
-            ]));
-            // cc.egui_ctx.font
-            // cc.egui_ctx.add_font(epaint_default_fonts::EMOJI_ICON);
-            // cc.egui_ctx.add_font(epaint_default_fonts::NOTO_EMOJI_REGULAR);
-
-            // From egui_winit
-            // pub fn screen_size_in_pixels(window: &Window) -> egui::Vec2 {
-            // pub fn pixels_per_point(egui_ctx: &egui::Context, window: &Window) -> f32 {
+            cc.egui_ctx.add_font(FontInsert::new(
+                "EMOJI_ICON",
+                FontData::from_static(epaint_default_fonts::EMOJI_ICON),
+                vec![
+                    InsertFontFamily {
+                        family: egui::FontFamily::Proportional,
+                        priority: egui::epaint::text::FontPriority::Lowest,
+                    },
+                    InsertFontFamily {
+                        family: egui::FontFamily::Monospace,
+                        priority: egui::epaint::text::FontPriority::Lowest,
+                    },
+                ],
+            ));
+            cc.egui_ctx.add_font(FontInsert::new(
+                "NOTO_EMOJI_REGULAR",
+                FontData::from_static(epaint_default_fonts::NOTO_EMOJI_REGULAR),
+                vec![
+                    InsertFontFamily {
+                        family: egui::FontFamily::Proportional,
+                        priority: egui::epaint::text::FontPriority::Lowest,
+                    },
+                    InsertFontFamily {
+                        family: egui::FontFamily::Monospace,
+                        priority: egui::epaint::text::FontPriority::Lowest,
+                    },
+                ],
+            ));
 
             let winit_window = cc.winit_window().unwrap();
 
-            println!("{:?}", winit_window.available_monitors().collect::<Vec<MonitorHandle>>());
-
             let scale = match fullscreen {
-                true => winit_window.outer_size().height as f64 / 560.0 / winit_window.scale_factor(),
+                true => {
+                    winit_window.outer_size().height as f64 / 560.0 / winit_window.scale_factor()
+                }
                 false => 1.3,
             } as f32;
-
-    
 
             // This gives us image support:
             egui_extras::install_image_loaders(&cc.egui_ctx);
             cc.egui_ctx.set_zoom_factor(scale);
 
             let gl = cc.gl.clone().expect("GL context invalid");
-            let get_proc_address = cc.get_proc_address.clone().expect("GL proc context invalid");
+            let get_proc_address = cc
+                .get_proc_address
+                .clone()
+                .expect("GL proc context invalid");
 
             // Construct the shared EGL API from get_proc_address.
             // All EGL symbols (core + extensions) are resolved through the

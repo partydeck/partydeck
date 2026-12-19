@@ -1,5 +1,5 @@
-use std::sync::mpsc;
 use std::path::PathBuf;
+use std::sync::mpsc;
 
 use eframe::egui;
 
@@ -20,8 +20,10 @@ impl AppEvent {
             AppEvent::UpdateAvailable(version) => state.toasts.push_linked(
                 Severity::Info,
                 "Update available",
-                format!("PartyDeck {version} is available (current: v{}).\nClick to view the release.",
-                    env!("CARGO_PKG_VERSION")),
+                format!(
+                    "PartyDeck {version} is available (current: v{}).\nClick to view the release.",
+                    env!("CARGO_PKG_VERSION")
+                ),
                 "https://github.com/partydeck/partydeck/releases/latest",
             ),
             AppEvent::Toast(severity, title, body, target) => match target {

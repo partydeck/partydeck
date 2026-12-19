@@ -22,7 +22,7 @@ use pipewire::channel::Sender;
 
 static ENCODER_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-// This FPS should be fake where the id 
+// This FPS should be fake where the id
 const TARGET_FPS: u64 = 60;
 const RTP_CLOCK_RATE: i32 = 90_000;
 const PTS_STEP: i64 = RTP_CLOCK_RATE as i64 / TARGET_FPS as i64;
@@ -56,7 +56,6 @@ struct EncoderInner {
     _encoder_thread: JoinHandle<()>,
 }
 
-
 use crate::audio_video::pipewire::PipewireCommand;
 
 pub struct EncoderRegistry {
@@ -76,11 +75,7 @@ impl EncoderRegistry {
 
     /// Register a WebRTC consumer for a PipeWire stream.
     /// Callback receives (packet_data, pts_90khz, is_keyframe).
-    pub fn listen(
-        &self,
-        pw_id: PipewireID,
-        callback: EncoderCallback,
-    ) -> Result<EncoderReference> {
+    pub fn listen(&self, pw_id: PipewireID, callback: EncoderCallback) -> Result<EncoderReference> {
         let encoder_id = ENCODER_ID_COUNTER.fetch_add(1, Ordering::SeqCst);
 
         let mut map = self.encoders.lock().unwrap();
@@ -94,7 +89,9 @@ impl EncoderRegistry {
             let pw_listener = PipewireListener::new(
                 self.pw_channel.clone(),
                 pw_id,
-                Box::new(move || {let _ = latest_frame_tx_clone.try_send(());}),
+                Box::new(move || {
+                    let _ = latest_frame_tx_clone.try_send(());
+                }),
             );
 
             let callbacks_clone = callbacks.clone();
@@ -164,7 +161,7 @@ fn encoder_thread_inner(
         opts.bitrate_bps = 2_000_000;
     }
     let mut session: Option<HwEncodeSession> = None;
-    
+
     // Just only log errors every 10s
     let mut last_err = std::time::Instant::now() - Duration::from_secs(10);
 
@@ -173,7 +170,12 @@ fn encoder_thread_inner(
         // I just assume dmabuf is still valid if we get it here.
         let frame = {
             let map = streams.read().ok().context("Streams read failed")?;
-            let stream = map.get(&pw_id).context("Pw map not exists")?.read().ok().context("Failed to read")?;
+            let stream = map
+                .get(&pw_id)
+                .context("Pw map not exists")?
+                .read()
+                .ok()
+                .context("Failed to read")?;
             stream.latest_frame.context("No latest frame")?
         };
 
@@ -226,7 +228,6 @@ fn encoder_thread_inner(
     }
     Ok(())
 }
-
 
 // RAII wrapper for AVBufferRef, manages reference counting
 struct HwBufferRef(*mut ffi::AVBufferRef);
@@ -283,7 +284,7 @@ impl HwEncodeSession {
     /// Creates a new encode session for the given frame dimensions.
     /// Sets up: VA device -> frames context -> filter graph -> encoder.
     fn new(
-    opts: &EncoderOptions,
+        opts: &EncoderOptions,
         width: u32,
         height: u32,
         offset: u32,
@@ -362,30 +363,21 @@ impl HwEncodeSession {
         let mut convert_ctx = ptr::null_mut();
 
         unsafe {
-            let buffersrc =
-                ffi::avfilter_get_by_name(b"buffer\0".as_ptr() as *const i8);
+            let buffersrc = ffi::avfilter_get_by_name(b"buffer\0".as_ptr() as *const i8);
 
-            let buffersink =
-                ffi::avfilter_get_by_name(b"buffersink\0".as_ptr() as *const i8);
+            let buffersink = ffi::avfilter_get_by_name(b"buffersink\0".as_ptr() as *const i8);
 
             let (conv_name, conv_args) = ("scale_vaapi", "format=nv12");
 
             let converter_name = CString::new(conv_name)?;
-            let converter =
-                ffi::avfilter_get_by_name(converter_name.as_ptr());
+            let converter = ffi::avfilter_get_by_name(converter_name.as_ptr());
 
             if buffersrc.is_null() || buffersink.is_null() || converter.is_null() {
-                return Err(anyhow::anyhow!(
-                    "required ffmpeg filters missing"
-                ));
+                return Err(anyhow::anyhow!("required ffmpeg filters missing"));
             }
 
-            
-            src_ctx = ffi::avfilter_graph_alloc_filter(
-                graph.0,
-                buffersrc,
-                b"in\0".as_ptr() as *const i8,
-            );
+            src_ctx =
+                ffi::avfilter_graph_alloc_filter(graph.0, buffersrc, b"in\0".as_ptr() as *const i8);
 
             if src_ctx.is_null() {
                 return Err(anyhow::anyhow!(
@@ -393,19 +385,15 @@ impl HwEncodeSession {
                 ));
             }
 
-            
             let params = ffi::av_buffersrc_parameters_alloc();
 
             if params.is_null() {
-                return Err(anyhow::anyhow!(
-                    "av_buffersrc_parameters_alloc failed"
-                ));
+                return Err(anyhow::anyhow!("av_buffersrc_parameters_alloc failed"));
             }
 
             let mut frames_for_src = frames_ref.ref_clone()?;
 
-            (*params).format =
-                ffi::AVPixelFormat::from(Pixel::VAAPI) as i32;
+            (*params).format = ffi::AVPixelFormat::from(Pixel::VAAPI) as i32;
 
             (*params).width = width as i32;
             (*params).height = height as i32;
@@ -415,10 +403,7 @@ impl HwEncodeSession {
                 den: RTP_CLOCK_RATE,
             };
 
-            (*params).sample_aspect_ratio = ffi::AVRational {
-                num: 1,
-                den: 1,
-            };
+            (*params).sample_aspect_ratio = ffi::AVRational { num: 1, den: 1 };
 
             (*params).hw_frames_ctx = frames_for_src;
 
@@ -439,7 +424,6 @@ impl HwEncodeSession {
                 "buffer src",
             )?;
 
-            
             let convert_args = CString::new(conv_args)?;
 
             chk(
@@ -485,16 +469,9 @@ impl HwEncodeSession {
         }
 
         // --- 4. Open H.264 hardware encoder ---
-        let encoder_frames_ref =
-        create_encoder_frames_ctx(&device_ref, width, height)?;
+        let encoder_frames_ref = create_encoder_frames_ctx(&device_ref, width, height)?;
 
-        let encoder = open_encoder(
-            width,
-            height,
-            opts,
-            &encoder_frames_ref,
-        )?;
-
+        let encoder = open_encoder(width, height, opts, &encoder_frames_ref)?;
 
         Ok(Self {
             width,
@@ -510,7 +487,6 @@ impl HwEncodeSession {
             device_ref,
         })
     }
-
 
     /// Encodes one captured dmabuf frame to H.264 RAW packets.
     /// Pipeline: dmabuf fd -> DRM_PRIME frame -> hwframe_map (VA surface) ->
@@ -709,21 +685,13 @@ fn open_encoder(
     encoder_frames_ref: &HwBufferRef,
 ) -> Result<codec::encoder::Video> {
     if opts.bitrate_bps == 0 {
-        return Err(anyhow::anyhow!(
-            "encoder bitrate must be greater than zero"
-        ));
+        return Err(anyhow::anyhow!("encoder bitrate must be greater than zero"));
     }
 
     let codec = codec::encoder::find_by_name("h264_vaapi")
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "encoder h264_vaapi not available"
-            )
-        })?;
+        .ok_or_else(|| anyhow::anyhow!("encoder h264_vaapi not available"))?;
 
-    let mut ctx = codec::context::Context::new()
-        .encoder()
-        .video()?;
+    let mut ctx = codec::context::Context::new().encoder().video()?;
 
     ctx.set_width(width);
     ctx.set_height(height);
@@ -761,32 +729,24 @@ fn open_encoder(
     dict.set("flags", "+global_header");
     dict.set("repeat_pps", "1");
 
-
     Ok(ctx.open_as_with(codec, dict)?)
 }
-
-
 
 fn create_encoder_frames_ctx(
     device_ref: &HwBufferRef,
     width: u32,
     height: u32,
 ) -> Result<HwBufferRef> {
-    let raw_frames = unsafe {
-        ffi::av_hwframe_ctx_alloc(device_ref.get())
-    };
+    let raw_frames = unsafe { ffi::av_hwframe_ctx_alloc(device_ref.get()) };
 
     let frames_ref = HwBufferRef(raw_frames);
 
     if frames_ref.0.is_null() {
-        return Err(anyhow::anyhow!(
-            "av_hwframe_ctx_alloc for encoder failed"
-        ));
+        return Err(anyhow::anyhow!("av_hwframe_ctx_alloc for encoder failed"));
     }
 
     unsafe {
-        let frames_ctx =
-            (*raw_frames).data as *mut ffi::AVHWFramesContext;
+        let frames_ctx = (*raw_frames).data as *mut ffi::AVHWFramesContext;
 
         (*frames_ctx).format = Pixel::VAAPI.into();
 

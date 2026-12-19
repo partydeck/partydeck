@@ -14,7 +14,6 @@ use profiles::ProfilesScreen;
 use session::SessionScreen;
 use settings::SettingsScreen;
 
-
 use eframe::egui;
 
 use super::state::AppState;
@@ -107,5 +106,7 @@ pub trait Screen {
     /// Gamepad bindings for this screen
     fn handle_gamepad(&mut self, _state: &mut AppState, _presses: &[(usize, PadButton)]) {}
 
-    fn should_capture_ctrl_c(&mut self) -> bool {false}
+    fn should_capture_ctrl_c(&mut self) -> bool {
+        false
+    }
 }

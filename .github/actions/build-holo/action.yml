@@ -39,7 +39,7 @@ runs:
       run: |
         pacman-key --init
         pacman -Syu --noconfirm --needed \
-            git meson clang glslang libcap sdl2 vulkan-devel rustup wlroots0.20     \
+            git meson clang glslang libcap sdl2 vulkan-devel rustup                 \
             libx11 libxmu libxcomposite libxrender libxres libxtst libxkbcommon     \
             libdrm libinput wayland-protocols benchmark xorg-xwayland pipewire      \
             lcms2 hwdata seatd xcb-util-wm xcb-util-errors libdisplay-info          \

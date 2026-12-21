@@ -121,7 +121,7 @@ fn main() {
     // cargo puts OUT_DIR a few levels deep, walk up to the profile dir (target/release/)
     let target_dir = Path::new(&std::env::var("OUT_DIR").unwrap())
         .ancestors()
-        .nth(3)
+        .nth(4)
         .unwrap()
         .to_path_buf();
 
@@ -197,8 +197,11 @@ fn build_gamescope(deps_dir: &Path, target_dir: &PathBuf) {
             .arg("-Dbenchmark=disabled")
             .arg("-Denable_tests=false")
             .arg("--auto-features=enabled")
+            .arg("-Dwerror=false")
             .env("CC", "gcc")
             .env("CXX", "g++")
+            .env("CFLAGS", "-Wno-error=switch")
+            .env("CXXFLAGS", "-Wno-error=switch")
             .current_dir(&gamescope_dir)
             .status()
             .expect("failed to run 'meson setup' for gamescope");
@@ -208,6 +211,10 @@ fn build_gamescope(deps_dir: &Path, target_dir: &PathBuf) {
     build_println!("Running ninja to compile gamescope - this can take a while.");
     let status = Command::new("ninja")
         .arg("-C")
+        .env("CFLAGS", "-Wno-error=switch")
+        .env("CXXFLAGS", "-Wno-error=switch")
+        .env("CFLAGS", "-Wno-warn=switch")
+        .env("CXXFLAGS", "-Wno-warn=switch")
         .arg(&build_dir)
         .status()
         .expect("failed to run ninja for gamescope");

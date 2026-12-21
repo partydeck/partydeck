@@ -39,13 +39,14 @@ runs:
       run: |
         pacman-key --init
         pacman -Syu --noconfirm --needed \
-            git meson clang glslang libcap sdl2 vulkan-devel \
-            libx11 libxmu libxcomposite libxrender libxres libxtst libxkbcommon \
-            libdrm libinput wayland-protocols benchmark xorg-xwayland pipewire \
-            lcms2 hwdata seatd xcb-util-wm xcb-util-errors libdisplay-info \
-            cmake libavif libheif aom rav1e libdecor libxdamage luajit libva \
-            libxss sudo pkgconf openssl base-devel patchelf ninja libxml2 libffi expat \
-            rustup
+            git meson clang glslang libcap sdl2 vulkan-devel rustup wlroots0.20     \
+            libx11 libxmu libxcomposite libxrender libxres libxtst libxkbcommon     \
+            libdrm libinput wayland-protocols benchmark xorg-xwayland pipewire      \
+            lcms2 hwdata seatd xcb-util-wm xcb-util-errors libdisplay-info          \
+            cmake libavif libheif aom rav1e libdecor libxdamage luajit libva        \
+            libxss wget curl xorg-server-xvfb fuse-overlayfs bubblewrap zsync       \
+            pulseaudio pipewire-audio alsa-plugins libxkbcommon-x11 libvdpau        \
+            libvdpau-va-gl sudo pkgconf openssl zip base-devel patchelf nasm
         pacman -S --noconfirm --overwrite '*' libpipewire
         rustup install stable
         rustup default stable

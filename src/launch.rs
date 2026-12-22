@@ -449,7 +449,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         );
     }
 
-    launch_data.gamescope_proc = Some((child_rmt, ready_read, now + Duration::from_secs(5)));
+    launch_data.gamescope_proc = Some((child_rmt, ready_read, now + Duration::from_secs(10)));
 
     Ok(())
 }

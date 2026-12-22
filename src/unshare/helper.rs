@@ -66,10 +66,10 @@ impl RpcSocket {
     pub fn new(stream: OwnedFd) -> Self {
         let stream = UnixStream::from(stream);
         stream
-            .set_write_timeout(Some(Duration::from_millis(50)))
+            .set_write_timeout(Some(Duration::from_millis(1000)))
             .unwrap(); // Unwrap should never be hit
         stream
-            .set_read_timeout(Some(Duration::from_millis(50)))
+            .set_read_timeout(Some(Duration::from_millis(1000)))
             .unwrap(); // Unwrap should never be hit
         RpcSocket { stream }
     }
@@ -114,13 +114,20 @@ impl RpcSocket {
         let mut cmsg_buf = cmsg_space!([RawFd; 16]); // Space for up to 16 FDs
 
         let mut iov = [std::io::IoSliceMut::new(&mut buf)];
-        let msg = recvmsg::<()>(
+
+         
+        let msg_with_err = recvmsg::<()>(
             self.stream.as_raw_fd(),
             &mut iov,
             Some(&mut cmsg_buf),
             nix::sys::socket::MsgFlags::empty(),
-        )
-        .context("Failed to receive message from socket")?;
+        );
+
+        let msg = match msg_with_err {
+            Ok(msg) => msg,
+            Err(Errno::EAGAIN) => anyhow::bail!("Recieving took too long, most likely means container is stuck while starting."),
+            e => e.context("Failed to receive message from socket")?
+        };
 
         let msg_size = msg.bytes;
 
@@ -490,7 +497,7 @@ impl MountType {
                     overlay_intermediate_dir, opts
                 )) {
                     eprintln!(
-                        "Overlay mount direct failed! Trying fallback. - {:?}",
+                        "Overlay mount direct failed! Trying fallback. - {:#?}",
                         mnt_err
                     );
 

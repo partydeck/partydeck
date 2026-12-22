@@ -1,6 +1,11 @@
-# Builds release tarball against SteamOS Holo glibc.
-#   Build:    docker build --build-arg UID=$(id -u) --build-arg GID=$(id -g) -t partydeck-build -f dist/Dockerfile.holo .
-#   Run: docker run --rm -v "$PWD:/workspace" partydeck-build
+# Builds release tarball against SteamOS Holo.
+# Dev verison:
+#   Setup:      docker build --target runtime --build-arg UID=$(id -u) --build-arg GID=$(id -g) -t partydeck-dev-holo -f dist/Dockerfile.holo .
+#   Skeleton:   docker run --rm -it -v "$PWD:/workspace" partydeck-dev-holo bash dist/scripts/build_dist.sh
+#   Appimage:   docker run --rm -it -v "$PWD:/workspace" partydeck-dev-holo bash dist/scripts/build_appimage.sh
+#   Everything: docker run --rm -it -v "$PWD:/workspace" partydeck-dev-holo bash dist/scripts/build_all.sh
+#
+# Requires submodules
 
 # Pinned for reproducibility / security
 FROM ghcr.io/steamdeckhomebrew/holo-toolchain-rust@sha256:a7b90d9547ec89ffad165495d550b7dfbb3fb5d5d82780fd2629f260d6d2e0a8  AS base
@@ -46,3 +51,21 @@ ENV CARGO_TARGET_DIR= \
 
 # Default: skeleton only. Override the command to also build the AppImage.
 CMD ["bash", "dist/scripts/build_dist.sh"]
+
+
+
+# Single build (I didnt like it much because hard to debug):
+#   docker build --output type=local,dest=dist/artifacts -f dist/Dockerfile.holo .
+#
+# FROM base AS build
+
+# WORKDIR /workspace
+# ARG VERSION=UNOFFICIAL
+# ENV VERSION=$VERSION
+# ENV BUILD_NAME=holo \
+#     DISTRO=SteamOS
+
+# # COPY . .
+
+# RUN --mount=rw=true,type=bind,source=.,target=. \
+#     bash dist/scripts/build_dist.sh && bash dist/scripts/build_appimage.sh

@@ -1,0 +1,12 @@
+# Avoid large docker copies if using the git version locally.
+.git
+.gitignore
+target
+dist/build_generated
+dist/appimage_generated
+dist/artifacts
+deps/releases
+deps/gbe-linux
+deps/gbe-win
+deps/umu
+res/gamescope

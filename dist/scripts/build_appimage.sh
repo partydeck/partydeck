@@ -11,6 +11,8 @@ RELEASE_BUNDLE_DIR="${RELEASE_BUNDLE_DIR:-$REPO_ROOT/dist/build_generated/$BUILD
 case "$RELEASE_BUNDLE_DIR" in /*) ;; *) RELEASE_BUNDLE_DIR="$REPO_ROOT/$RELEASE_BUNDLE_DIR" ;; esac
 
 ARCH="$(uname -m)"
+ARTIFACTS="dist/artifacts"
+
 
 # PLEASE NOTE: we are using scripts we dont entirely trust. These can be updated at any time. In the future, we should download and make sure we trust this.
 # For now it should be fine, but trusting external updated deps should be avoided.
@@ -50,3 +52,6 @@ cp -r "$RELEASE_BUNDLE_DIR/res/." ./AppDir/share/partydeck/
 ./quick-sharun --make-appimage
 
 echo "AppImage: $WORK/$OUTNAME"
+
+mkdir -p "$ARTIFACTS"
+cp "$WORK/$OUTNAME" "$ARTIFACTS"

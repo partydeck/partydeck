@@ -15,7 +15,7 @@ permissions:
 jobs:
   holo:
     runs-on: ubuntu-latest
-    container: ghcr.io/steamdeckhomebrew/holo-toolchain-rust@sha256:818de45e147f35798c66498380b31bd1fe8bf75afdf0a22b027053706836faf1
+    container: ghcr.io/steamdeckhomebrew/holo-toolchain-rust@sha256:a7b90d9547ec89ffad165495d550b7dfbb3fb5d5d82780fd2629f260d6d2e0a8
     outputs:
       version: ${{ steps.version.outputs.value }}
     steps:

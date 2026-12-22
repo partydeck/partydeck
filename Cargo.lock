@@ -3070,6 +3070,7 @@ dependencies = [
  "evdev",
  "fastrand",
  "ffmpeg-next",
+ "ffmpeg-sys-next",
  "futures-util",
  "image",
  "nix 0.32.0",

@@ -1,11 +1,12 @@
-# Builds both release artifacts (skeleton + AppImage) against Arch latest.
-#   Build:    docker build --build-arg UID=$(id -u) --build-arg GID=$(id -g) -t partydeck-build -f dist/Dockerfile.arch .
-#   Skeleton: docker run --rm -v "$PWD:/workspace" partydeck-build
-#   Both: docker run --rm -v "$PWD:/workspace" partydeck-build bash dist/scripts/build_all.sh
-#   Appimage against skeleton: docker run --rm -v "$PWD:/workspace" partydeck-build bash dist/scripts/build_appimage.sh
+# Builds release tarball against latest Arch Linux image.
+# Dev verison:
+#   Setup:      docker build --target runtime --build-arg UID=$(id -u) --build-arg GID=$(id -g) -t partydeck-dev-arch -f dist/Dockerfile.holo .
+#   Skeleton:   docker run --rm -it -v "$PWD:/workspace" partydeck-dev-arch bash dist/scripts/build_dist.sh
+#   Appimage:   docker run --rm -it -v "$PWD:/workspace" partydeck-dev-arch bash dist/scripts/build_appimage.sh
+#   Everything: docker run --rm -it -v "$PWD:/workspace" partydeck-dev-arch bash dist/scripts/build_all.sh
+#
+# Requires submodules
 
-# Using latest arch buld as a dev env basis, assuming most developers are on arch latest.
-# This is an official image so should be fine.
 FROM archlinux:base-devel AS base
 
 RUN pacman-key --init &&                                                        \
@@ -53,3 +54,20 @@ ENV CARGO_TARGET_DIR= \
 
 # Default: skeleton only. Override the command to also build the AppImage.
 CMD ["bash", "dist/scripts/build_dist.sh"]
+
+
+# Single build (I didnt like it much because hard to debug):
+#   docker build --progress=plain --output type=local,dest=dist/artifacts -f dist/Dockerfile.arch .
+#
+# FROM base AS build
+
+# WORKDIR /workspace
+# ARG VERSION=UNOFFICIAL
+# ENV VERSION=$VERSION
+# ENV BUILD_NAME=arch
+
+# # COPY . .
+
+# RUN --mount=rw=false,type=bind,source=.,target=. \
+#     --mount=rw=true,type=bind,source=dist,target=dist \
+#     bash dist/scripts/build_dist.sh && bash dist/scripts/build_appimage.sh

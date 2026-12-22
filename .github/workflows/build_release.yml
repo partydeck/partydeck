@@ -15,14 +15,9 @@ permissions:
 jobs:
   holo:
     runs-on: ubuntu-latest
-    container: ghcr.io/steamdeckhomebrew/holo-toolchain-rust@sha256:a7b90d9547ec89ffad165495d550b7dfbb3fb5d5d82780fd2629f260d6d2e0a8
     outputs:
       version: ${{ steps.version.outputs.value }}
     steps:
-      # The Holo image ships no git; Install before checkout.
-      - name: Install git
-        run: pacman -Sy --noconfirm --needed git
-
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -46,11 +41,7 @@ jobs:
 
   appimage:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
     steps:
-      - name: Install git
-        run: pacman -Sy --noconfirm --needed git
-
       - uses: actions/checkout@v4
         with:
           submodules: recursive

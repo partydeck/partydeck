@@ -1,8 +1,7 @@
 name: Build AppImage
 description: >
-  Builds an Anylinux AppImage using a current Arch Linux base.
-  Assumes the job already declared an archlinux container and checked out the
-  repo with submodules. Caches cargo + pacman.
+  Builds an Anylinux AppImage by building dist/Dockerfile.arch and running
+  dist/scripts/build_all.sh inside it.
 
 inputs:
   version:
@@ -17,45 +16,31 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Cache pacman packages
+    # The build scripts keep cargo caches under dist/build_generated/arch,
+    # which lives on the host and survives between runs via this cache.
+    - name: Cache cargo home + target
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: /var/cache/pacman/pkg
-        key: pacman-arch-appimage
-        restore-keys: pacman-arch-appimage
+        path: |
+          dist/build_generated/arch/home
+          dist/build_generated/arch/target
+        key: cargo-arch-${{ hashFiles('**/Cargo.toml') }}
+        restore-keys: cargo-arch-
 
-    - name: Install build + runtime dependencies
+    - name: Build docker image
       shell: bash
       run: |
-        pacman-key --init
-        pacman -Syu --noconfirm
-        pacman -S --noconfirm --needed \
-            git meson clang glslang libcap sdl2 vulkan-devel rustup                 \
-            libx11 libxmu libxcomposite libxrender libxres libxtst libxkbcommon     \
-            libdrm libinput wayland-protocols benchmark xorg-xwayland pipewire      \
-            lcms2 hwdata seatd xcb-util-wm xcb-util-errors libdisplay-info          \
-            cmake libavif libheif aom rav1e libdecor libxdamage luajit libva        \
-            libxss wget curl xorg-server-xvfb fuse-overlayfs bubblewrap zsync       \
-            pulseaudio pipewire-audio alsa-plugins libxkbcommon-x11 libvdpau        \
-            libvdpau-va-gl sudo pkgconf openssl zip base-devel patchelf nasm
-        rustup install stable
-        rustup default stable
-
-    # Default cargo locations so rust-cache can pick up the registry + target.
-    - name: Cache cargo + build artifacts
-      uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # 2.9.1
-      with:
-        workspaces: . -> target
+        docker build \
+          --target runtime \
+          --build-arg UID="$(id -u)" \
+          --build-arg GID="$(id -g)" \
+          -t partydeck-arch \
+          -f dist/Dockerfile.arch .
 
     - name: Build skeleton + AppImage
       shell: bash
-      env:
-        BUILD_NAME: arch
-        CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      run: ./dist/scripts/build_all.sh
+      run: docker run --rm -v "$PWD:/workspace" partydeck-arch bash dist/scripts/build_all.sh
 
-    - name: Rename AppImage
+    - name: Collect AppImage
       shell: bash
-      run: |
-        cp dist/appimage_generated/partydeck-anylinux-x86_64.AppImage \
-            "partydeck-${{ inputs.version }}-anylinux-x86_64.AppImage"
+      run: cp dist/artifacts/partydeck-anylinux-x86_64.AppImage "partydeck-${{ inputs.version }}-anylinux-x86_64.AppImage"

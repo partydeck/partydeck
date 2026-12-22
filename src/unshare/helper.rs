@@ -81,7 +81,7 @@ impl RpcSocket {
         fds: Vec<OwnedFd>,
     ) -> anyhow::Result<()> {
         let mut buf = Vec::new();
-        postcard::to_io(&msg, &mut buf)?;
+        postcard::to_io(&msg, &mut buf).context("Failed to encode unshare request message")?;
 
         let raw_fds: Vec<RawFd> = fds.iter().map(|f| f.as_raw_fd()).collect();
 
@@ -127,7 +127,7 @@ impl RpcSocket {
         // Collect all FDs from all control messages
         let mut fds = Vec::new();
 
-        for cmsg in msg.cmsgs()? {
+        for cmsg in msg.cmsgs().context("Failed to get fds sent over unshare socket")? {
             if let ControlMessageOwned::ScmRights(raw_fds) = cmsg {
                 for raw_fd in raw_fds {
                     fds.push(unsafe { OwnedFd::from_raw_fd(raw_fd) });
@@ -140,7 +140,7 @@ impl RpcSocket {
             return Ok((RpcMessage::Closed, fds));
         }
 
-        let msg_data = postcard::from_bytes::<RpcMessage>(&buf[..msg_size])?;
+        let msg_data = postcard::from_bytes::<RpcMessage>(&buf[..msg_size]).context("Failed to decode unshare message buffer.")?;
 
         Ok((msg_data, fds))
     }
@@ -182,7 +182,7 @@ impl PidFD {
 
     pub fn open_from_fd(fd: &OwnedFd) -> anyhow::Result<Self> {
         Ok(Self {
-            fd: fd.try_clone()?,
+            fd: fd.try_clone().context("Trying to open PIDFD from raw FD")?,
             last_exit_code: None,
         })
     }
@@ -392,7 +392,7 @@ impl MountType {
 
                 let work_temp_dir_safe =
                     base_unshare.join(format!("overlay_work-{}", fastrand::u64(..)));
-                fs::create_dir_all(&work_temp_dir_safe)?;
+                fs::create_dir_all(&work_temp_dir_safe).with_context(||format!("Failed to create work dir: {:?}", work_temp_dir_safe))?;
                 response_mount.extend(match work_temp_dir.clone() {
                     MountOverlayType::Temp => vec![], // If used, kernel overlay WILL fail. fuse should work as a faillback here. Left for that reason.
 
@@ -425,7 +425,7 @@ impl MountType {
                 for lower in lower_dirs {
                     let safe_path_created =
                         base_unshare.join(format!("overlay_lower_safe-{}", fastrand::u64(..)));
-                    fs::create_dir_all(&safe_path_created)?;
+                    fs::create_dir_all(&safe_path_created).with_context(||format!("Failed to create lower dir: {:?}", safe_path_created))?;
                     response_mount.extend(match lower.clone() {
                         MountOverlayType::Temp => vec![],
                         MountOverlayType::Host(source) => MountType::Bind {
@@ -447,12 +447,12 @@ impl MountType {
                 let overlays_safe_arg = lowers_safe
                     .iter()
                     .map(|dir| dir.canonicalize().map(|p| p.to_string_lossy().into_owned()))
-                    .collect::<std::io::Result<Vec<String>>>()?
+                    .collect::<std::io::Result<Vec<String>>>().with_context(||format!("Failed to canonicalize lower dirs: {:?}", lowers_safe))?
                     .join(":");
 
                 let upper_safe =
                     base_unshare.join(format!("overlay_upper_safe-{}", fastrand::u64(..)));
-                fs::create_dir_all(&upper_safe)?;
+                fs::create_dir_all(&upper_safe).with_context(||format!("Failed to create upper dir: {:?}", upper_safe))?;
                 response_mount.extend(match upper.clone() {
                     MountOverlayType::Temp => vec![],
                     MountOverlayType::Host(source) => MountType::Bind {
@@ -472,8 +472,8 @@ impl MountType {
                 let opts = format!(
                     "lowerdir={},upperdir={},workdir={},userxattr",
                     overlays_safe_arg,
-                    upper_safe.canonicalize()?.to_string_lossy(),
-                    work_temp_dir_safe.canonicalize()?.to_string_lossy(),
+                    upper_safe.canonicalize().with_context(||format!("Failed to canonicalize upper dir: {:?}", upper_safe))?.to_string_lossy(),
+                    work_temp_dir_safe.canonicalize().with_context(||format!("Failed to canonicalize work dir: {:?}", work_temp_dir_safe))?.to_string_lossy(),
                 );
 
                 // Mount works, but only if we dont have circular refrence.
@@ -498,7 +498,7 @@ impl MountType {
                     cmd.args(["-o", &opts]);
                     cmd.arg(&overlay_intermediate_dir);
 
-                    if !cmd.status()?.success() {
+                    if !cmd.status().context("Getting fuse-overlayfs's status.")?.success() {
                         anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
                     }
                 }
@@ -521,10 +521,10 @@ impl MountType {
                 source_inside: bind_inside_container,
             } => {
                 let source = if *bind_inside_container {
-                    PathBuf::from(source.canonicalize()?)
+                    PathBuf::from(source.canonicalize().with_context(||format!("Failed to canonicalize source dir: {:?}", source))?)
                 } else {
                     PathBuf::from("/tmp/PARTYDECK_TEMP_UNSHARE/oldroot")
-                        .join(source.canonicalize()?.strip_prefix("/")?)
+                        .join(source.canonicalize().with_context(||format!("Failed to canonicalize source dir from outside: {:?}", source))?.strip_prefix("/")?)
                 };
 
                 mount(

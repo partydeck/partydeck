@@ -59,7 +59,7 @@ impl RemoteNamespace {
         )
         .context("Failed to create socketpair")?;
 
-        match unsafe { fork()? } {
+        match unsafe { fork().context("Trying to clone for unshare")? } {
             ForkResult::Parent {
                 child: namespace_child,
                 ..
@@ -67,7 +67,7 @@ impl RemoteNamespace {
                 let namespace_child_pidfd = PidFD::open(namespace_child.as_raw() as u32)?;
                 let mut remote_socket = RpcSocket::new(sockets.0);
 
-                let message_reponse = remote_socket.recv_message_with_fds()?;
+                let message_reponse = remote_socket.recv_message_with_fds().context("Waiting on unshare child process stats")?;
 
                 if let (
                     RpcMessage::Started {
@@ -94,7 +94,7 @@ impl RemoteNamespace {
                         child_stdout: stdout.map(|f| fds[f].try_clone().unwrap()),
                         child_stderr: stderr.map(|f| fds[f].try_clone().unwrap()),
 
-                        namespace_user_file: (namespace_user_file.metadata()?, namespace_user_file),
+                        namespace_user_file: (namespace_user_file.metadata().context("Getting metadata for identifying children in unshare")?, namespace_user_file),
 
                         setup,
                     })
@@ -115,7 +115,7 @@ impl RemoteNamespace {
 
                 // Turns out we do care, this will leave the `exit` syscall to fail, and the process to be a zombie with a fake open window.
                 let _ = fork_inner(&mut setup, socket)
-                    .inspect_err(|e| eprintln!("ERROR IN CONTAINER: {e:?}"));
+                    .inspect_err(|e| eprintln!("ERROR IN CONTAINER: {e:#?}"));
 
                 unsafe { libc::_exit(0) };
             }
@@ -123,7 +123,7 @@ impl RemoteNamespace {
     }
 
     pub fn wait_container_exit(&mut self) -> anyhow::Result<()> {
-        self.namespace_child_pidfd.wait()?;
+        self.namespace_child_pidfd.wait().context("Waiting container exit")?;
         Ok(())
     }
 
@@ -178,7 +178,7 @@ impl RemoteNamespace {
     }
 
     pub fn is_pid_inside_container(&self, pid: i32) -> anyhow::Result<bool> {
-        let file_metadata = File::open(format!("/proc/{pid}/ns/user"))?.metadata()?;
+        let file_metadata = File::open(format!("/proc/{pid}/ns/user")).with_context(||format!("Getting ns information for pid {pid}"))?.metadata().with_context(||format!("Getting ns metadata information for pid {pid}"))?;
         Ok(self.namespace_user_file.0.dev() == file_metadata.dev()
             && self.namespace_user_file.0.ino() == file_metadata.ino()
             && true)
@@ -187,8 +187,8 @@ impl RemoteNamespace {
     pub fn get_all_pids_inside_container(&self) -> anyhow::Result<Vec<i32>> {
         let mut pids = Vec::new();
 
-        for entry in std::fs::read_dir("/proc")? {
-            let entry = entry?;
+        for entry in std::fs::read_dir("/proc").context("Reading all system processes for children check")? {
+            let entry = entry.context("Reading pids in proc list for children check")?;
             let Some(pid) = entry
                 .file_name()
                 .to_str()
@@ -223,9 +223,5 @@ impl RemoteNamespace {
 impl Drop for RemoteNamespace {
     fn drop(&mut self) {
         let _ = self.kill_ns();
-
-        // No idea, this was generated and doesnt work :P
-        // SAFETY: `self` is pinned till after dropped.
-        // unsafe { Drop::pin_drop(std::pin::Pin::new_unchecked(self)) }
     }
 }

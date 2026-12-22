@@ -25,7 +25,7 @@ use super::outer::*;
 
 pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::Result<()> {
     let mut mounts = ReverseDropVec(vec![]);
-    enter_new_namespace(setup, &mut mounts.0)?;
+    enter_new_namespace(setup, &mut mounts.0).context("Entering namespace")?;
 
     let namespace_user_file = File::open("/proc/self/ns/user")?;
 
@@ -33,7 +33,7 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
         setup
             .cmd
             .spawn()
-            .inspect_err(|_| socket.send_message(RpcMessage::LaunchFailed).unwrap())?,
+            .inspect_err(|_| drop(socket.send_message(RpcMessage::LaunchFailed))).context("Failed to launch inner unshare program")?,
     );
     let child_pid = child.0.id();
 
@@ -73,14 +73,14 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
             .context("Failed to poll child and socket")?;
 
         // child_poll
-        if child.0.try_wait()?.is_some() {
+        if child.0.try_wait().context("Waiting to see if child in container died")?.is_some() {
             println!("Child in container died, container exiting.");
             return Ok(());
         }
 
         // Cant use the name for socket_poll, because we moved it to the pollfds.
         if pollfds[1].revents().is_some() {
-            match socket.recv_message_with_fds()? {
+            match socket.recv_message_with_fds().context("Receiving commands from inner unshare")? {
                 (RpcMessage::Closed, _) => {
                     println!("Host died, container exiting.");
                     child
@@ -90,7 +90,7 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
                     return Ok(());
                 }
                 (RpcMessage::Mount(mount), _) => {
-                    mounts.0.extend(mount.execute()?);
+                    mounts.0.extend(mount.execute().context("Executing requested post-start mount operation")?);
                 }
                 _ => {
                     anyhow::bail!("Got sent some invalid command to container.");
@@ -141,9 +141,9 @@ fn enter_new_namespace(
     unshare(CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNS)
         .context("Failed to unshare namespaces")?;
 
-    write_uid_map(old_uid, old_gid)?;
+    write_uid_map(old_uid, old_gid).context("Writing uid map")?;
 
-    setup_roots()?;
+    setup_roots().context("Setting up root mount for pivot")?;
 
     // Dev bind / /
     mount(
@@ -166,15 +166,15 @@ fn enter_new_namespace(
         .context("Failed to mount tmpfs on /tmp (isolate tmp stage)")?;
     }
 
-    mount_old_in_new_namespace()?;
+    mount_old_in_new_namespace().context("Remounting root in the container.")?;
 
-    cleanup_enter_roots()?;
+    cleanup_enter_roots().context("Cleaning up our mount temp files.")?;
 
     unsafe {
-        cvt_libc_err(libc::prctl(libc::PR_SET_PDEATHSIG, signal::SIGABRT).into())?;
+        cvt_libc_err(libc::prctl(libc::PR_SET_PDEATHSIG, signal::SIGABRT).into()).context("Setting inner parent death signal")?;
     }
 
-    give_all_caps()?;
+    give_all_caps().context("Upgrading child process caps")?;
 
     let mut mounts = vec![];
     if setup.default_partydeck_mounts {
@@ -210,11 +210,19 @@ fn enter_new_namespace(
         });
         // mounts.push(MountType::Bind     { target: "/tmp/.X11-unix".into(),      source: "/tmp/.X11-unix".into()     });
     }
+
+
+    // I am just splitting this mount process to make the logs distinct.
+    for mount in &mounts {
+        mounts_drop.extend(mount.execute().context("Mounting the namespace's default mounts")?);
+    }
+
+    for mount in &setup.mounts {
+        mounts_drop.extend(mount.execute().context("Mounting the requested user mounts")?);
+    }
+
     mounts.extend(setup.mounts.clone());
 
-    for mount in mounts {
-        mounts_drop.extend(mount.execute()?);
-    }
 
     Ok(())
 }
@@ -249,7 +257,7 @@ fn give_all_caps() -> anyhow::Result<()> {
             libc::SYS_capget,
             &mut header,
             data.as_mut_ptr(),
-        ))?;
+        )).context("Getting current capset")?;
 
         // println!("Current capset - {:?} -- {:?}", header, data);
 
@@ -261,7 +269,7 @@ fn give_all_caps() -> anyhow::Result<()> {
             libc::SYS_capset,
             &mut header,
             data.as_mut_ptr(),
-        ))?;
+        )).context("Updating capset")?;
 
         // Set ambiant caps.
         // This codeblock is AI generated
@@ -274,7 +282,8 @@ fn give_all_caps() -> anyhow::Result<()> {
             };
 
             if is_set {
-                libc::prctl(
+                // Ignore result, we just hope it works, but not fully needed
+                let _ = libc::prctl(
                     libc::PR_CAP_AMBIENT,
                     libc::PR_CAP_AMBIENT_RAISE,
                     i as libc::c_ulong,

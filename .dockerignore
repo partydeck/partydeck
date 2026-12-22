@@ -4,7 +4,7 @@
 target
 dist/build_generated
 dist/appimage_generated
-dist/artifacts
+dist/artifacts_generated
 deps/releases
 deps/gbe-linux
 deps/gbe-win

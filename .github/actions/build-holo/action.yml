@@ -43,4 +43,4 @@ runs:
 
     - name: Collect tarball
       shell: bash
-      run: cp dist/artifacts/holo_bundle.tar.gz "partydeck-${{ inputs.version }}-SteamOS-x86_64.tar.gz"
+      run: cp dist/artifacts_generated/holo_bundle.tar.gz "partydeck-${{ inputs.version }}-SteamOS-x86_64.tar.gz"

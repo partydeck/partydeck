@@ -57,7 +57,7 @@ CMD ["bash", "dist/scripts/build_dist.sh"]
 
 
 # Single build (I didnt like it much because hard to debug):
-#   docker build --progress=plain --output type=local,dest=dist/artifacts -f dist/Dockerfile.arch .
+#   docker build --progress=plain --output type=local,dest=dist/artifacts_generated -f dist/Dockerfile.arch .
 #
 # FROM base AS build
 

@@ -11,7 +11,7 @@ RELEASE_BUNDLE_DIR="${RELEASE_BUNDLE_DIR:-$REPO_ROOT/dist/build_generated/$BUILD
 case "$RELEASE_BUNDLE_DIR" in /*) ;; *) RELEASE_BUNDLE_DIR="$REPO_ROOT/$RELEASE_BUNDLE_DIR" ;; esac
 
 ARCH="$(uname -m)"
-ARTIFACTS="dist/artifacts"
+ARTIFACTS="$REPO_ROOT/dist/artifacts_generated"
 
 
 # PLEASE NOTE: we are using scripts we dont entirely trust. These can be updated at any time. In the future, we should download and make sure we trust this.

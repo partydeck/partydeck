@@ -55,7 +55,7 @@ CMD ["bash", "dist/scripts/build_dist.sh"]
 
 
 # Single build (I didnt like it much because hard to debug):
-#   docker build --output type=local,dest=dist/artifacts -f dist/Dockerfile.holo .
+#   docker build --output type=local,dest=dist/artifacts_generated -f dist/Dockerfile.holo .
 #
 # FROM base AS build
 

@@ -6,7 +6,7 @@ set -eu
 BUILD_NAME="${BUILD_NAME:-holo}"
 BUILD_DIR="${BUILD_DIR:-dist/build_generated/$BUILD_NAME}"
 RELEASE_DIR="$BUILD_DIR/release"
-ARTIFACTS="dist/artifacts"
+ARTIFACTS="dist/artifacts_generated"
 TARBALL_NAME="${BUILD_NAME}_bundle.tar.gz"
 
 # Cargo caches beside the output so a bind-mounted /workspace persists them.

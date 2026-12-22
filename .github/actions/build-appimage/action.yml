@@ -43,4 +43,4 @@ runs:
 
     - name: Collect AppImage
       shell: bash
-      run: cp dist/artifacts/partydeck-anylinux-x86_64.AppImage "partydeck-${{ inputs.version }}-anylinux-x86_64.AppImage"
+      run: cp dist/artifacts_generated/partydeck-anylinux-x86_64.AppImage "partydeck-${{ inputs.version }}-anylinux-x86_64.AppImage"

@@ -50,9 +50,9 @@ time = {version = "0.3.55", features = ["local-offset"] } # Already in use
 winit = "0.30.13"
 
 [patch.crates-io]
-eframe = { git = "https://github.com/davidawesome02-backup/egui.git", branch = "Glow_API_Preference" }
-egui_glow = { git = "https://github.com/davidawesome02-backup/egui.git", branch = "Glow_API_Preference" }
-egui_extras = { git = "https://github.com/davidawesome02-backup/egui.git", branch = "Glow_API_Preference" }
+eframe = { git = "https://github.com/partydeck/egui.git", branch = "alpha-changes" }
+egui_glow = { git = "https://github.com/partydeck/egui.git", branch = "alpha-changes" }
+egui_extras = { git = "https://github.com/partydeck/egui.git", branch = "alpha-changes" }
 
 [build-dependencies]
 reqwest = { version = "0.13.5", features = ["blocking", "json", "rustls"], optional = true, default-features = false}

@@ -116,7 +116,7 @@ impl SettingsScreen {
                 &mut state.options.check_for_updates,
                 "Check for partydeck updates",
             );
-            self.hint(check_for_app_updates.hovered(), "DEFAULT: Enabled\n\nWARNING: CONTACTS GITHUB's SERVERS ON EVERY LAUNCH\nMakes partydeck check online for updates during each launch, and notifies user when available.");
+            self.hint(check_for_app_updates.hovered(), "DEFAULT: Enabled\nWARNING: CONTACTS GITHUB'S SERVERS ON EVERY LAUNCH\n\nMakes partydeck check online for updates durring each launch, and notfies the user when a new version is available.");
         }
 
         #[cfg(feature = "remote")]

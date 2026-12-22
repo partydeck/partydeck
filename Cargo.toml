@@ -48,6 +48,7 @@ base64 = "0.23" # Already in use
 shell-words = "1.1.1"
 time = {version = "0.3.55", features = ["local-offset"] } # Already in use
 winit = "0.30.13"
+clap = { version = "4.6.7", features = ["derive"] }
 
 [patch.crates-io]
 eframe = { git = "https://github.com/partydeck/egui.git", branch = "alpha-changes" }

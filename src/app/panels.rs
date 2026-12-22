@@ -85,13 +85,13 @@ pub struct LeftPanel {
 impl LeftPanel {
     pub fn show(&mut self, state: &mut AppState, ui: &mut Ui) {
         ui.add_space(6.0);
+        ui.heading("Games");
         ui.horizontal(|ui| {
-            ui.heading("Games");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("➕").clicked() {
+                if ui.button("➕ New").clicked() {
                     state.pending_route = Some(Route::EditHandler(Handler::default()));
                 }
-                if ui.button("⬇").clicked() {
+                if ui.button("⬇ Import").clicked() {
                     if let Err(e) = import_pd2() {
                         state.toasts.push(
                             Severity::Error,

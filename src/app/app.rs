@@ -24,12 +24,12 @@ impl PartyApp {
     pub fn new(
         ctx: egui::Context,
         winit_window: Arc<winit::window::Window>,
-        handler_lite: Option<Handler>,
+        handler_exclusive: Option<Handler>,
         fullscreen: bool,
         egl: Arc<EglApi>,
     ) -> Self {
         let (events, events_rx) = AppEventSender::channel(ctx.clone());
-        let mut state = AppState::new(events.clone(), winit_window, handler_lite, egl, ctx);
+        let mut state = AppState::new(events.clone(), winit_window, handler_exclusive, egl, ctx);
         let screen = state.mode.home_route().build(&mut state);
 
         #[cfg(feature = "update")]

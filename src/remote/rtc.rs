@@ -22,7 +22,7 @@ use rtc::{
         },
     },
 };
-use tokio::sync::{mpsc::{self, UnboundedSender}, oneshot};
+use tokio::sync::mpsc::{self, UnboundedSender};
 use webrtc::{
     data_channel::{DataChannel, DataChannelEvent},
     media_stream::track_local::{TrackLocal, static_sample::TrackLocalStaticSample},

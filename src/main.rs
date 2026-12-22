@@ -16,7 +16,9 @@ mod remote;
 
 use eframe::egui::{self, FontData, FontInsert, InsertFontFamily};
 use eframe::egui_glow::GlutinApiPreference;
-use winit::monitor::MonitorHandle;
+
+use std::error::Error;
+use std::path::PathBuf;
 
 use crate::app::*;
 use crate::audio_video::egl::EglApi;
@@ -26,42 +28,80 @@ use crate::paths::PATH_PARTY;
 use crate::profiles::remove_guest_profiles;
 use crate::util::*;
 
+use clap::Parser;
+
+#[derive(Parser)]
+struct Cli {
+    /// Automatically build a simple handler for an executable. If this isn't specified, PartyDeck will launch in the regular GUI mode.
+    #[arg(long, value_name = "executable")]
+    exec: Option<String>,
+
+    /// Specify arguments for the executable to be launched with. Must be quoted if containing spaces.
+    #[arg(long, value_name = "args", default_value = "", allow_hyphen_values = true)]
+    args: String,
+
+    /// Open to a specific handler. Takes either an installed handler's name or a handler.json path
+    #[arg(long, value_name = "handler", conflicts_with = "exec")]
+    handler: Option<String>,
+
+    /// Start the GUI in fullscreen mode
+    #[arg(long)]
+    fullscreen: bool,
+
+    /// Launch PartyDeck inside of a KWin session
+    #[arg(long)]
+    kwin: bool,
+}
+
+/// Resolve a handler from CLI input: either a handler.json path, a handler directory, 
+/// or an installed handler's directory name or display name.
+fn resolve_handler(spec: &str) -> Result<Handler, Box<dyn Error>> {
+    let path = PathBuf::from(spec);
+    // From json file
+    if path.is_file() {
+        return Handler::from_json(&path);
+    }
+    // From handler dir
+    if path.join("handler.json").is_file() {
+        return Handler::from_json(&path.join("handler.json"));
+    }
+    // From installed handler dir name
+    let mut handlers = handler::scan_handlers();
+    if let Some(h) = handlers.iter().find(|h| h.handler_dir_name() == spec) {
+        return Ok(h.clone());
+    }
+    // From installed handler label
+    handlers.retain(|h| h.name.eq_ignore_ascii_case(spec));
+    match handlers.len() {
+        0 => Err(format!("No handler file or installed handler named \"{spec}\"").into()),
+        1 => Ok(handlers.remove(0)),
+        _ => {
+            let dirs: Vec<&str> = handlers.iter().map(|h| h.handler_dir_name()).collect();
+            Err(format!(
+                "Multiple handlers named '{spec}'; pass one of these instead: {}",
+                dirs.join(", ")
+            ).into())
+        }
+    }
+}
+
 fn main() -> eframe::Result {
     let _ = init_logging_dup(std::path::PathBuf::from("/tmp/PARTYDECK_LOG.txt")); // TODO replace with rotating logs.
 
-    let args: Vec<String> = std::env::args().collect();
+    let cli = Cli::parse();
 
-    if args.iter().any(|arg| arg == "--help") {
-        println!("{}", USAGE_TEXT);
-        std::process::exit(0);
-    }
-
-    let mut exec = String::new();
-    let mut execargs = String::new();
-    if let Some(exec_index) = args.iter().position(|arg| arg == "--exec") {
-        if let Some(next_arg) = args.get(exec_index + 1) {
-            exec = next_arg.clone();
-        } else {
-            eprintln!("{}", USAGE_TEXT);
+    let handler_exclusive = if let Some(exec) = &cli.exec {
+        Some(Handler::from_cli(exec, &cli.args))
+    } else if let Some(spec) = &cli.handler {
+        let handler = resolve_handler(spec).unwrap_or_else(|err| {
+            eprintln!("[partydeck] {err}");
             std::process::exit(1);
-        }
-    }
-    if let Some(execargs_index) = args.iter().position(|arg| arg == "--args") {
-        if let Some(next_arg) = args.get(execargs_index + 1) {
-            execargs = next_arg.clone();
-        } else {
-            eprintln!("{}", USAGE_TEXT);
-            std::process::exit(1);
-        }
-    }
-
-    let handler_lite = if !exec.is_empty() {
-        Some(Handler::from_cli(&exec, &execargs))
+        });
+        Some(handler)
     } else {
         None
     };
 
-    let fullscreen = args.iter().any(|arg| arg == "--fullscreen");
 
     std::fs::create_dir_all(PATH_PARTY.join("handlers"))
         .expect("Failed to create handlers directory");
@@ -91,9 +131,9 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1080.0, 540.0])
+            .with_inner_size([1080.0, 580.0])
             .with_min_inner_size([640.0, 360.0])
-            .with_fullscreen(fullscreen)
+            .with_fullscreen(cli.fullscreen)
             .with_icon(
                 eframe::icon_data::from_png_bytes(&include_bytes!("../res/icon.png")[..])
                     .expect("Failed to load icon"),
@@ -146,7 +186,7 @@ fn main() -> eframe::Result {
 
             let winit_window = cc.winit_window().unwrap();
 
-            let scale = match fullscreen {
+            let scale = match cli.fullscreen {
                 true => {
                     winit_window.outer_size().height as f64 / 560.0 / winit_window.scale_factor()
                 }
@@ -173,19 +213,10 @@ fn main() -> eframe::Result {
             Ok(Box::<PartyApp>::new(PartyApp::new(
                 cc.egui_ctx.clone(),
                 winit_window.clone(),
-                handler_lite,
-                fullscreen,
+                handler_exclusive,
+                cli.fullscreen,
                 egl,
             )))
         }),
     )
 }
-
-static USAGE_TEXT: &str = r#"
-Usage: partydeck [OPTIONS]
-
-Options:
-    --exec <executable>   Execute the specified executable in splitscreen. If this isn't specified, PartyDeck will launch in the regular GUI mode.
-    --args [args]         Specify arguments for the executable to be launched with. Must be quoted if containing spaces.
-    --fullscreen          Start the GUI in fullscreen mode
-"#;

@@ -217,6 +217,14 @@ impl Handler {
                     return Err("Name cannot be empty".into());
                 }
             }
+
+            if self.steam_appid.is_none() && self.path_gameroot.is_empty() {
+                return Err("Game root folder isn't set! Locate the game's install folder or set its Steam App.".into());
+            }
+            if self.exec.is_empty() {
+                return Err("Executable isn't set! Locate the executable for the game.".into());
+            }
+
             if self.name == "." || self.name == ".." || self.name.contains('/') {
                 return Err("Handler name cannot be a path".into());
             }
@@ -250,6 +258,13 @@ impl Handler {
     pub fn export_pd2(&self) -> Result<(), Box<dyn Error>> {
         if self.name.is_empty() {
             return Err("Name cannot be empty".into());
+        }
+
+        if self.steam_appid.is_none() && self.path_gameroot.is_empty() {
+            return Err("Game root folder isn't set! Locate the game's install folder or set its Steam App.".into());
+        }
+        if self.exec.is_empty() {
+            return Err("Executable isn't set! Locate the executable for the game.".into());
         }
 
         let mut file = FileDialog::new()

@@ -1,4 +1,4 @@
 [submodule "deps/gamescope"]
   path = deps/gamescope
-  url = https://github.com/partydeck/gamescope
+  url = https://github.com/partydeck/gamescope.git
   branch = alpha-changes-rebase

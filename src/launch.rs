@@ -155,7 +155,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         let exec = Path::new(&h.exec);
         let runtime = h.runtime.as_str();
 
-        if (runtime == "scout" && !PATH_STEAM.join("bin32/steam-runtime/run.sh").exists())
+        if (runtime == "scout" && !PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime").exists())
             || (runtime == "soldier"
                 && !PATH_STEAM
                     .join("steam/steamapps/common/SteamLinuxRuntime_soldier")
@@ -268,6 +268,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             if let Some(appid) = h.steam_appid {
                 cmd.env("SteamAppId", &appid.to_string());
                 cmd.env("SteamGameId", &appid.to_string());
+                cmd.env("SteamOverlayGameId", &appid.to_string());
             }
 
             let sdk32_link = std::fs::read_link(PATH_STEAM.join("sdk32"))
@@ -280,6 +281,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             bind_paths.push((PATH_RES.join("goldberg/linux64"), sdk64_link));
 
             if win {
+                cmd.env("UMU_USE_STEAM", "1");
                 bind_paths.push((
                     PATH_RES.join("goldberg/win"),
                     path_pfx.join("drive_c/Program Files (x86)/Steam"),
@@ -304,7 +306,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         } else {
             match runtime {
                 "scout" => {
-                    cmd.arg(PATH_STEAM.join("bin32/steam-runtime/run.sh"));
+                    cmd.arg(PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime/steam-runtime/run.sh"));
                 }
                 "soldier" => {
                     cmd.arg(

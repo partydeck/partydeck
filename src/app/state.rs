@@ -87,12 +87,12 @@ impl AppState {
     pub fn new(
         events: AppEventSender,
         winit_window: Arc<winit::window::Window>,
-        handler_lite: Option<Handler>,
+        handler_exclusive: Option<Handler>,
         egl: Arc<EglApi>,
         ctx: egui::Context,
     ) -> Self {
         let options = load_cfg();
-        let mode = match handler_lite {
+        let mode = match handler_exclusive {
             Some(handler) => Mode::Lite { handler },
             None => Mode::Full {
                 handlers: scan_handlers(),

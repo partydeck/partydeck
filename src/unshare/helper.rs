@@ -66,10 +66,10 @@ impl RpcSocket {
     pub fn new(stream: OwnedFd) -> Self {
         let stream = UnixStream::from(stream);
         stream
-            .set_write_timeout(Some(Duration::from_millis(1000)))
+            .set_write_timeout(Some(Duration::from_millis(5000)))
             .unwrap(); // Unwrap should never be hit
         stream
-            .set_read_timeout(Some(Duration::from_millis(1000)))
+            .set_read_timeout(Some(Duration::from_millis(5000)))
             .unwrap(); // Unwrap should never be hit
         RpcSocket { stream }
     }

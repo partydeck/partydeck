@@ -454,7 +454,10 @@ impl InstanceStreamView {
         resize_gamescope: bool
     ) -> Result<egui::Response, String> {
         if self.last_size_requested != desired_size && resize_gamescope {
-            self.wayland_state.set_size(desired_size, desired_size);
+            self.wayland_state.set_size(
+                desired_size * ui.pixels_per_point(), 
+                desired_size * ui.pixels_per_point()
+            )?;
             self.last_size_requested = desired_size;
         }
 

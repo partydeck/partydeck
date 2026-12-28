@@ -19,7 +19,8 @@ egui_extras = { version = "0.38", features = ["file", "image"], default-features
 evdev = "0.13.2"
 fastrand = "2.5.0"
 image = { version = "0.25.10", features = ["jpeg", "png"], default-features = false }
-reqwest = { version = "0.13.5", optional=true, default-features = false, features = ["blocking", "json", "rustls"] }
+reqwest = { version = "0.13.5", features = ["blocking", "json", "rustls-no-provider"], optional = true, default-features = false}
+rustls = { version = "0.23", default-features = false, features = ["ring"] } # force use of ring on reqwest and that is the one used by tungstenite
 rfd = "0.18.0"
 serde = "1.0.230"
 serde_json = "1.0.157"
@@ -56,7 +57,8 @@ egui_glow = { git = "https://github.com/partydeck/egui.git", branch = "alpha-cha
 egui_extras = { git = "https://github.com/partydeck/egui.git", branch = "alpha-changes" }
 
 [build-dependencies]
-reqwest = { version = "0.13.5", features = ["blocking", "json", "rustls"], optional = true, default-features = false}
+reqwest = { version = "0.13.5", features = ["blocking", "json", "rustls-no-provider"], optional = true, default-features = false}
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde_json = { version = "1.0.157", optional = true }
 tar = { version = "0.4.47", optional = true }
 bzip2 = { version = "0.6.1", optional = true }

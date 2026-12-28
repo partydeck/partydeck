@@ -1386,8 +1386,7 @@ dependencies = [
 [[package]]
 name = "ffmpeg-sys-next"
 version = "9.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "226c264da7fce6bd034bfc0b20f87ce4ecc97b3294c407503557910c05e43588"
+source = "git+https://github.com/davidawesome02-backup/rust-ffmpeg-sys.git?branch=master#19b1c124e1e6df7545dc983da9634771bbabca8f"
 dependencies = [
  "bindgen 0.73.2",
  "cc",

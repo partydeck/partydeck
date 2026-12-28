@@ -253,7 +253,7 @@ impl RemoteConnectionInner {
             WsMessage::ClientError {
                 client_error,
                 client_id,
-            } => todo!("{client_error}, {client_id}"),
+            } => anyhow::bail!("Ws message client error: {client_error}, {client_id}"),
         }
 
         Ok(false)

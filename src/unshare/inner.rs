@@ -33,7 +33,7 @@ pub fn fork_inner(setup: &mut NamespaceSetup, mut socket: RpcSocket) -> anyhow::
         setup
             .cmd
             .spawn()
-            .inspect_err(|_| drop(socket.send_message(RpcMessage::LaunchFailed))).context("Failed to launch inner unshare program")?,
+            .inspect_err(|_| drop(socket.send_message(RpcMessage::LaunchFailed))).context("Failed to launch inner unshare program. In partydeck, this most likely means gamescope is missing.")?,
     );
     let child_pid = child.0.id();
 

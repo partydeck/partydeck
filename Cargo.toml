@@ -36,7 +36,7 @@ anyhow = "1.0.105"
 postcard = { version="1.2.0", features=["use-std"] }
 tokio = { version = "1.54.2", features=["sync", "macros", "rt-multi-thread"] }
 futures-util = "0.3.34"
-tokio-tungstenite = { version = "0.30.0", optional = true, default-features = false, features = ["connect", "stream", "url", "rustls"] } 
+tokio-tungstenite = { version = "0.30.0", optional = true, default-features = false, features = ["connect", "stream", "url", "rustls-tls-native-roots"] } 
 url = { version = "2.5.9", optional = true }
 webrtc = { version = "0.21.4", optional = true }
 rtc = { version = "0.21.4", optional = true }

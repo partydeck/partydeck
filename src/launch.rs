@@ -11,66 +11,10 @@ use crate::paths::{BIN_GSC_KBM, BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
 use crate::profiles::create_profile_gamesave;
 use crate::session::{Instance, InstanceInputEvt};
 use crate::unshare::{MountOverlayType, MountType, NamespaceSetup, RemoteNamespace};
-use crate::util::OsFmt;
+use crate::util::{OsFmt, command_to_bash};
 
-/// A valid bash variable name: [A-Za-z_][A-Za-z0-9_]*
-fn is_valid_env_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
-        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
-}
-
-/// Serialize a `Command` into a bash-compatible command line.
-fn command_to_bash(cmd: &Command) -> Result<String, String> {
-    let mut assignments: Vec<String> = Vec::new();
-    let mut removals: Vec<String> = Vec::new();
-
-    for (key, value) in cmd.get_envs() {
-        let name = key.to_string_lossy().into_owned();
-        if !is_valid_env_name(&name) {
-            return Err(format!("invalid environment variable name: {name:?}"));
-        }
-        match value {
-            Some(v) => assignments.push(format!(
-                "{}={}",
-                name,
-                shell_words::quote(&v.to_string_lossy())
-            )),
-            // `None` means the variable was removed with `env_remove`.
-            None => removals.push(name),
-        }
-    }
-
-    let mut words: Vec<String> = Vec::new();
-
-    // Removals need the `env` utility, since bash has no inline "unset for this command" prefix.
-    words.push("env".to_string());
-
-    if let Some(dir) = cmd.get_current_dir() {
-        words.push("-C".to_string());
-        words.push(shell_words::quote(&dir.to_string_lossy()).to_string());
-    }
-
-    for name in removals {
-        words.push("-u".to_string());
-        words.push(name);
-    }
-
-    words.extend(assignments);
-    words.push(shell_words::quote(&cmd.get_program().to_string_lossy()).to_string());
-    words.extend(
-        cmd.get_args()
-            .map(|f| shell_words::quote(&f.to_string_lossy()).to_string()),
-    );
-
-    let line = words.join(" ");
-
-    // Wrap in a subshell so the `cd` does not leak into the calling shell.
-    Ok(line)
-}
 
 pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()> {
-    // TODO SPAWN GAMESCOPE PROC
 
     let Some(ref mut launch_data) = inst.launch_data else {
         return Ok(());
@@ -230,15 +174,6 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             );
         }
 
-        if !h.env.is_empty() {
-            // TODO This needs fixed, bad split logic.
-            for env_var in h.env.split_whitespace() {
-                if let Some((key, value)) = env_var.split_once('=') {
-                    cmd.env(key, value);
-                }
-            }
-        }
-
         // Gamescope args
         if h.use_mangohud {
             cmd.arg("--mangoapp");
@@ -251,12 +186,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         // Not impl
         // cmd.args(["-r", &plan.displays[instance.display].refresh_rate.to_string()]);
 
-        let is_appimage = std::env::var("APPIMAGE").is_ok();
-        if is_appimage {
-            // Because we are faking temp directory, this makes the system use the real vulkan directory for games
-            // Used here because the env var is set durring bwrap and gamescope process starting so env cant be cleared at this stage.
-            cmd.env_remove("VK_DRIVER_FILES");
-        }
+
 
         if h.use_goldberg {
             cmd.env("GseAppPath", PATH_PARTY.join("goldberg_data"));
@@ -298,7 +228,22 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             }
         }
 
+        for split in h.gamescope_args.split(" ") {
+            if split.is_empty() {continue;}
+            cmd.arg(split);
+        }
+
+
         cmd.arg("--");
+
+        let is_appimage = std::env::var("APPIMAGE").is_ok();
+        if is_appimage {
+            // Because we are faking temp directory, this makes the system use the real vulkan directory for games
+            // Used here because the env var is set durring bwrap and gamescope process starting so env cant be cleared at this stage.
+            
+            // Okay, so this should allow you to edit it, and use othe env args before and post gamescope instead of just before.
+            cmd.args(["env", "-U", "VK_DRIVER_FILES", "--"]);
+        }
 
         // Runtime
         if win {
@@ -361,13 +306,26 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             };
             cmd.arg(processed_arg);
         }
+
+        if !h.env.is_empty() {
+            // TODO This needs fixed, bad split logic.
+            for env_var in shell_words::split(&h.env).context("Splittnig gamescope environ")? {
+                if let Some((key, value)) = env_var.split_once('=') {
+                    if value == "__UNSET__" {
+                        cmd.env_remove(key);
+                    } else {
+                        cmd.env(key, value);
+                    }
+                }
+            }
+        }
     }
 
     // cmd.args(["--"]);
 
     // cmd.args(["konsole"]);
 
-    println!("Spawning game command: {:?}", command_to_bash(&cmd));
+    println!("Spawning game command: {:?}", command_to_bash(&cmd, true));
 
     let mut mounts = vec![];
 

@@ -5,8 +5,10 @@ use bytes::Bytes;
 use eframe::egui::Color32;
 use rfd::FileDialog;
 use std::error::Error;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipWriter;
@@ -303,6 +305,100 @@ impl OsFmt for PathBuf {
         }
     }
 }
+
+
+/// Quote an `OsStr` as a single bash word, preserving non-UTF-8 bytes.
+pub fn bash_quote_os(value: &OsStr) -> String {
+    let Some(s) = value.to_str() else {
+        let mut quoted = String::from("$'");
+        for &byte in value.as_bytes() {
+            match byte {
+                b'\'' => quoted.push_str(r"\'"),
+                b'\\' => quoted.push_str(r"\\"),
+                b'\n' => quoted.push_str(r"\n"),
+                b'\r' => quoted.push_str(r"\r"),
+                b'\t' => quoted.push_str(r"\t"),
+                0x20..=0x7e => quoted.push(byte as char),
+                _ => quoted.push_str(&format!("\\x{byte:02x}")),
+            }
+        }
+        quoted.push('\'');
+        return quoted;
+    };
+    shell_words::quote(s).into_owned()
+}
+
+/// Serialize a `Command` into a bash-compatible command line.
+pub fn command_to_bash(cmd: &Command, wrap_current_env: bool) -> String {
+    let mut words: Vec<String> = Vec::new();
+
+    if wrap_current_env {
+        words.push("env".to_string());
+
+        if let Ok(dir) = std::env::current_dir() {
+            words.push("-C".to_string());
+            words.push(bash_quote_os(dir.as_os_str()));
+        }
+
+        words.push("--".to_owned());
+
+        for (key, v) in std::env::vars_os() {
+            let mut assignment = OsString::new();
+            assignment.push(key);
+            assignment.push("=");
+            assignment.push(v);
+            words.push(bash_quote_os(&assignment));
+        }
+
+    }
+
+
+    let cwd = cmd.get_current_dir();
+
+    let mut env_options: Vec<String> = Vec::new();
+    let mut assignments: Vec<String> = Vec::new();
+
+    for (key, value) in cmd.get_envs() {
+        let name = key.to_string_lossy();
+        // `env` parses the first `=` as the name/value separator, so names
+        // containing `=` (or NUL) cannot be represented by the utility.
+        if name.is_empty() || name.contains('=') || name.contains('\0') {
+            continue;
+        }
+
+        match value {
+            Some(v) => {
+                let mut assignment = OsString::new();
+                assignment.push(key);
+                assignment.push("=");
+                assignment.push(v);
+                assignments.push(bash_quote_os(&assignment));
+            }
+            None => {
+                env_options.push("-u".to_string());
+                env_options.push(bash_quote_os(key));
+            }
+        }
+    }
+
+    if cwd.is_some() || !env_options.is_empty() || !assignments.is_empty() {
+        words.push("env".to_string());
+        if let Some(dir) = cwd {
+            words.push("-C".to_string());
+            words.push(bash_quote_os(dir.as_os_str()));
+        }
+        words.extend(env_options);
+        
+        words.push("--".to_string());
+        words.extend(assignments);
+    }
+
+    words.push(bash_quote_os(cmd.get_program()));
+    words.extend(cmd.get_args().map(|arg| bash_quote_os(arg)));
+
+    words.join(" ")
+}
+
 
 pub fn next_instance_color(used: &[Color32]) -> Color32 {
     // HSV to RGB, converted from the legendary stackoverflow/a/54024653;

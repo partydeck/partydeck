@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-pub const HANDLER_SPEC_CURRENT_VERSION: u16 = 3;
+pub const HANDLER_SPEC_CURRENT_VERSION: u16 = 4;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum SDL2Override {
@@ -20,6 +20,7 @@ pub enum SDL2Override {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Handler {
     // Members that are determined by context
     #[serde(skip)]
@@ -31,20 +32,19 @@ pub struct Handler {
     pub author: String,
     pub version: String,
     pub info: String,
-    #[serde(default)]
     pub spec_ver: u16,
 
     pub path_gameroot: String,
     pub runtime: String,
     pub exec: String,
+    pub gamescope_args: String,
     pub args: String,
+    pub gamescope_env: String,
     pub env: String,
-    #[serde(default)]
     pub sdl2_override: SDL2Override,
 
     pub pause_between_starts: Option<f64>,
 
-    #[serde(default)]
     pub use_mangohud: bool,
     pub use_goldberg: bool,
     pub steam_appid: Option<u32>,
@@ -67,8 +67,10 @@ impl Default for Handler {
 
             runtime: String::new(),
             exec: String::new(),
-            args: String::new(),
-            env: String::new(),
+            gamescope_args: String::new(),
+            args: String::new(), 
+            gamescope_env: String::new(),
+            env: String::new(), // TODO! Currently acts how gamescope_env should.
             sdl2_override: SDL2Override::No,
 
             pause_between_starts: None,

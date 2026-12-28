@@ -242,7 +242,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             // Used here because the env var is set durring bwrap and gamescope process starting so env cant be cleared at this stage.
             
             // Okay, so this should allow you to edit it, and use othe env args before and post gamescope instead of just before.
-            cmd.args(["env", "-U", "VK_DRIVER_FILES", "--"]);
+            cmd.args(["env", "-u", "VK_DRIVER_FILES", "--"]);
         }
 
         // Runtime

@@ -76,7 +76,7 @@ pub async fn handle_remote_message(
                                     .lock()
                                     .unwrap()
                                     .listen(
-                                        sv.pipewire_node,
+                                        sv.pipewire_node(),
                                         Box::new(move |data: &[u8], _: i64, _: bool| {
                                             let _ = tmp_video_packet_tx_clone
                                                 .send(Bytes::copy_from_slice(data));
@@ -185,7 +185,7 @@ pub async fn handle_remote_message(
                         let Ok(pw) = ld.pw_streams.read() else {
                             return None;
                         };
-                        let Some(pw_frame) = pw.get(&sv.pipewire_node) else {
+                        let Some(pw_frame) = pw.get(&sv.pipewire_node()) else {
                             return None;
                         };
                         let Ok(pw_frame_read) = pw_frame.read() else {

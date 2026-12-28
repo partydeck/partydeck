@@ -47,10 +47,6 @@ struct Cli {
     /// Start the GUI in fullscreen mode
     #[arg(long)]
     fullscreen: bool,
-
-    /// Launch PartyDeck inside of a KWin session
-    #[arg(long)]
-    kwin: bool,
 }
 
 /// Resolve a handler from CLI input: either a handler.json path, a handler directory, 

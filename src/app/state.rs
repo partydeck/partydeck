@@ -13,7 +13,7 @@ use crate::audio_video::egl::EglApi;
 use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
 use crate::handler::{Handler, scan_handlers};
 use crate::input;
-use crate::session::Session;
+use crate::session::{MonitorSelection, Session};
 
 #[cfg(feature = "remote")]
 use crate::remote::encoder;
@@ -154,10 +154,20 @@ impl AppState {
     }
 
     pub fn rescan_monitors(&mut self) {
-        self.monitors = self.winit_window.available_monitors().collect();
+        self.monitors = Vec::new();
+
+        for (i,monitor) in self.winit_window.available_monitors().enumerate() {
+            if !self.monitors.contains(&monitor) {
+                println!(" {i}: name={:?} size={:?}", monitor.name(), monitor.size());
+                self.monitors.push(monitor);
+            }
+        }
+
         let max = self.monitors.len().saturating_sub(1);
         for display in &mut self.session.displays {
-            display.monitor_idx = display.monitor_idx.min(max);
+            if let MonitorSelection::Native(mon_idx) = &mut display.monitor_type {
+                *mon_idx = (*mon_idx).min(max);
+            }
         }
     }
 }

@@ -219,7 +219,7 @@ impl Instance {
         });
     }
 
-    pub fn running_ui(&mut self, ui: &mut egui::Ui, tile_rect: egui::Rect) {
+    pub fn running_ui(&mut self, ui: &mut egui::Ui, tile_rect: egui::Rect, display_sizing: MonitorSizeOptions) {
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt(self.id)
@@ -243,15 +243,14 @@ impl Instance {
                     return;
                 }
 
-                // TODO REPLACE WITH REAL DRAW CALLS!
-                // ui.centered_and_justified(|ui| ui.label("READY!!"));
-                if let Some(a) = &mut self.launch_data
-                    && let Some(b) = &mut a.stream_view
+                if let Some(instance) = &mut self.launch_data
+                    && let Some(stream_view) = &mut instance.stream_view
                 {
-                    let _ = b
+                    let _ = stream_view
                         .ui(
                             ui,
                             egui::Vec2::new(ui.available_width(), ui.available_height()),
+                            matches!(display_sizing, MonitorSizeOptions::Dynamic)
                         )
                         .inspect_err(|e| eprintln!("Ignoring error: {e}"));
                 }
@@ -465,9 +464,41 @@ pub struct DisplayLaunched {
     pub viewport_id: egui::ViewportId,
 }
 
+
+#[derive(PartialEq, Clone)]
+pub enum MonitorSelection {
+    Native(usize),
+    Windowed,
+}
+impl Default for MonitorSelection {
+    fn default() -> Self {
+        Self::Native(0)
+    }
+}
+
+#[derive(Default, PartialEq, Clone)]
+pub enum MonitorSizeOptions {
+    #[default]
+    Monitor,
+    Override(MonitorSize),
+    Dynamic, // Use egui frame size, updating gamescope on our resize. (we use MoniorSize here for sizing.)
+}
+
+#[derive(PartialEq, Clone)]
+pub struct MonitorSize {
+    pub width: u32,
+    pub height: u32,
+}
+impl Default for MonitorSize {
+    fn default() -> Self {
+        Self { width: 1920, height: 1080 }
+    }
+}
+
 #[derive(Default)]
 pub struct Display {
-    pub monitor_idx: usize,
+    pub monitor_type: MonitorSelection,
+    pub monitor_size: MonitorSizeOptions,
     pub layout: Layout,
     pub instances: Vec<Instance>,
 
@@ -475,6 +506,25 @@ pub struct Display {
 }
 
 impl Display {
+    pub fn get_edit_monitor_size(&self, monitors: &Vec<MonitorHandle>) -> MonitorSize {
+        match &self.monitor_size {
+            MonitorSizeOptions::Monitor | MonitorSizeOptions::Dynamic => {
+                match self.monitor_type {
+                    MonitorSelection::Native(mon_idx) => {
+                        monitors.get(mon_idx).map(|mon| {
+                            MonitorSize {
+                                height: mon.size().height,
+                                width: mon.size().width,
+                            }
+                        }).unwrap_or_default()
+                    },
+                    MonitorSelection::Windowed => MonitorSize::default(),
+                }
+            },
+            MonitorSizeOptions::Override(size) => size.clone(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.instances.is_empty()
     }
@@ -486,23 +536,23 @@ impl Display {
     pub fn editor_ui(
         &mut self,
         ui: &mut egui::Ui,
-        width: f32,
-        height: f32,
-        target_res: (u32, u32),
+        egui_width: f32,
+        egui_height: f32,
+        target_res: MonitorSize,
     ) -> InstanceAction {
         let top_left_cursor = ui.cursor().left_top().to_vec2();
-        let layout = self.window_positions(target_res.0, target_res.1);
+        let layout = self.window_positions(target_res.width, target_res.height);
         let mut action: InstanceAction = InstanceAction::None;
         for (instance_idx, window) in layout.iter().enumerate() {
             let instance = &mut self.instances[instance_idx];
             let tile_rect = egui::Rect::from_min_size(
                 egui::pos2(
-                    window.x as f32 * width / target_res.0 as f32,
-                    window.y as f32 * height / target_res.1 as f32,
+                    window.x as f32 * egui_width / target_res.width as f32,
+                    window.y as f32 * egui_height / target_res.height as f32,
                 ) + top_left_cursor,
                 egui::vec2(
-                    window.w as f32 * width / target_res.0 as f32,
-                    window.h as f32 * height / target_res.1 as f32,
+                    window.w as f32 * egui_width / target_res.width as f32,
+                    window.h as f32 * egui_height / target_res.height as f32,
                 ),
             );
 
@@ -522,7 +572,7 @@ impl Display {
         viewport_id: egui::ViewportId,
         egl: Arc<EglApi>,
         pw: &PipewireInstance,
-        mon: MonitorHandle,
+        mon_size: MonitorSize,
         input_handler: Arc<Mutex<InputStateInner>>,
         handler: Handler,
         party_conf: PartyConfig,
@@ -535,7 +585,6 @@ impl Display {
             viewport_id,
         };
 
-        let mon_size = mon.size();
         let layout = self.window_positions(mon_size.width, mon_size.height);
 
         self.instances
@@ -580,7 +629,7 @@ impl Display {
                 ),
             );
 
-            instance.running_ui(ui, tile_rect);
+            instance.running_ui(ui, tile_rect, self.monitor_size.clone());
         }
     }
 

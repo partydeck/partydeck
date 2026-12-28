@@ -9,7 +9,7 @@ use crate::app::state::AppState;
 use crate::app::toasts::Toasts;
 use crate::audio_video::pipewire::PipewireCommand;
 use crate::handler::Handler;
-use crate::session::Session;
+use crate::session::{MonitorSelection, Session};
 
 pub struct SessionScreen {
     session_data: Arc<Mutex<Session>>,
@@ -54,7 +54,7 @@ impl Screen for SessionScreen {
                     egui::ViewportId::from_hash_of(&title),
                     state.egl.clone(),
                     pipewire_st,
-                    state.monitors[display.monitor_idx].clone(),
+                    display.get_edit_monitor_size(&state.monitors),
                     state.input_state.clone_inner(),
                     self.handler.clone(),
                     state.options.clone(),
@@ -82,12 +82,17 @@ impl Screen for SessionScreen {
             let cloned_session_data_arc = session_data_arc.clone();
             let toasts = state.toasts.clone();
             let title = format!("PartyDeck - {}", idx + 1);
+
+            let mut viewport_builder =  egui::ViewportBuilder::default()
+                .with_title(&title);
+
+            if let MonitorSelection::Native(monitor_idx) = display.monitor_type {
+                viewport_builder = viewport_builder.with_monitor(monitor_idx);
+            }
+
             ui.ctx().show_viewport_deferred(
                 egui::ViewportId::from_hash_of(&title),
-                egui::ViewportBuilder::default()
-                    .with_title(title)
-                    .with_monitor(display.monitor_idx)
-                    .with_fullscreen(true),
+                viewport_builder,
                 move |ui, _class| {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)

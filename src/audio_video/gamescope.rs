@@ -324,7 +324,9 @@ pub struct InstanceStreamView {
     last_keys_down: HashSet<egui::Key>,
     last_pointer_pos: Option<Vec2>,
 
-    pub pipewire_node: u32,
+    last_size_requested: egui::Vec2,
+
+    pipewire_node: u32,
 }
 
 impl InstanceStreamView {
@@ -347,8 +349,13 @@ impl InstanceStreamView {
             wayland_state,
             last_keys_down: HashSet::new(),
             last_pointer_pos: None,
+            last_size_requested: egui::Vec2::ZERO,
             pipewire_node,
         })
+    }
+
+    pub fn pipewire_node(&self) -> u32 {
+        self.pipewire_node
     }
 
     pub fn inject_input(&mut self, input: InputEvent) -> Result<(), String> {
@@ -444,7 +451,13 @@ impl InstanceStreamView {
         &mut self,
         ui: &mut egui::Ui,
         desired_size: egui::Vec2,
+        resize_gamescope: bool
     ) -> Result<egui::Response, String> {
+        if self.last_size_requested != desired_size && resize_gamescope {
+            self.wayland_state.set_size(desired_size, desired_size);
+            self.last_size_requested = desired_size;
+        }
+
         let response = self.video.ui(ui, desired_size);
 
         let current_pointer_state = response.ctx.input(|i| i.pointer.clone());

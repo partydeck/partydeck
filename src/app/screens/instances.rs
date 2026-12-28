@@ -8,7 +8,7 @@ use crate::app::state::AppState;
 use crate::input::{DeviceRefrence, DeviceType};
 use crate::layout::LayoutKind;
 use crate::profiles::{next_temp_name, scan_profiles};
-use crate::session::{Display, InstanceAction, InstanceId};
+use crate::session::{Display, InstanceAction, InstanceId, MonitorSelection, MonitorSize, MonitorSizeOptions};
 
 #[cfg(feature = "remote")]
 use crate::remote::websocket::WebsocketConnectionStatus;
@@ -206,10 +206,8 @@ impl InstancesScreen {
                 .inner_margin(2.0)
                 .corner_radius(2)
                 .show(ui, |ui| {
-                    let monitor = &state.monitors[state.session.selected_display().monitor_idx];
-                    let monitor_res = monitor.size(); //.to_logical(monitor.scale_factor()); // TODO check if we should be using logical.
-                    let target_res = (monitor_res.width, monitor_res.height);
-                    let aspect_ratio = target_res.0 as f32 / target_res.1 as f32;
+                    let target_res = state.session.selected_display().get_edit_monitor_size(&state.monitors);
+                    let aspect_ratio = target_res.width as f32 / target_res.height as f32;
                     let height = (ui.available_width() / aspect_ratio).min(ui.available_height());
                     let width = height * aspect_ratio;
                     ui.set_height(height);
@@ -290,28 +288,96 @@ impl InstancesScreen {
                 .set_kind(layout_kind);
         });
 
-        if state.monitors.len() > 1 {
-            ui.horizontal(|ui| {
-                ui.label("🖵");
-                let mut monitor = state.session.selected_display().monitor_idx;
-                egui::ComboBox::from_id_salt("setup_display_monitor")
-                    .selected_text(
-                        state.monitors[monitor]
-                            .name()
-                            .unwrap_or("Unknown".to_owned()),
-                    )
-                    .show_ui(ui, |ui| {
-                        for (i, m) in state.monitors.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut monitor,
-                                i,
-                                m.name().unwrap_or("Unknown".to_owned()),
-                            );
-                        }
-                    });
-                state.session.selected_display_mut().monitor_idx = monitor;
-            });
-        }
+
+
+
+        ui.horizontal(|ui| {
+            let selected_display = state.session.selected_display();
+            let mut monitor_type = selected_display.monitor_type.clone();
+
+            ui.label("🖵 Monitor");
+            egui::ComboBox::from_id_salt("setup_display_monitor")
+                .selected_text(
+                    match monitor_type {
+                        MonitorSelection::Native(idx) => state.monitors.get(idx).and_then(|mon| mon.name()).unwrap_or("Unknown".to_owned()),
+                        MonitorSelection::Windowed => "Windowed".to_owned(),
+                    }
+                )
+                .show_ui(ui, |ui| {
+                    for (i, m) in state.monitors.iter().enumerate() {
+                        ui.selectable_value(
+                            &mut monitor_type,
+                            MonitorSelection::Native(i),
+                            m.name().unwrap_or("Unknown".to_owned()),
+                        );
+                    }
+                    ui.selectable_value(
+                        &mut monitor_type,
+                        MonitorSelection::Windowed,
+                        "Windowed",
+                    );
+                });
+
+            state.session.selected_display_mut().monitor_type = monitor_type;
+        });
+
+
+        ui.horizontal(|ui| {
+            let selected_display = state.session.selected_display();
+            let mut monitor_size = selected_display.monitor_size.clone();
+
+            ui.label("🖵 Size");
+            egui::ComboBox::from_id_salt("setup_display_monitor_size")
+                .selected_text(
+                    match monitor_size {
+                        MonitorSizeOptions::Monitor => "Monitor Size",
+                        MonitorSizeOptions::Override { .. } => "Override",
+                        MonitorSizeOptions::Dynamic => "Dynamic",
+                    }
+                )
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut monitor_size,
+                        MonitorSizeOptions::Monitor,
+                        "Monitor Size",
+                    );
+
+                    // TODO fix this lol, this is ugly
+                    let selected_value_override = if let MonitorSizeOptions::Override{..} = &monitor_size {
+                        monitor_size.clone()
+                    } else {
+                        MonitorSizeOptions::Override(MonitorSize::default())
+                    };
+                    ui.selectable_value(
+                        &mut monitor_size,
+                        selected_value_override,
+                        "Override",
+                    );
+                    ui.selectable_value(
+                        &mut monitor_size,
+                        MonitorSizeOptions::Dynamic,
+                        "Dynamic",
+                    );
+                });
+
+            if let MonitorSizeOptions::Override(override_size) = &mut monitor_size {
+                ui.label("Override: ");
+                ui.add_space(10.0);
+                ui.add(
+                    egui::DragValue::new(&mut override_size.width)
+                        .range(1..=8192)
+                        .speed(0.2),
+                );
+                ui.label("x");
+                ui.add(
+                    egui::DragValue::new(&mut override_size.height)
+                        .range(1..=8192)
+                        .speed(0.2),
+                );
+            }
+
+            state.session.selected_display_mut().monitor_size = monitor_size;
+        });
 
         state.session.selected_display_mut().layout.editor(ui);
     }

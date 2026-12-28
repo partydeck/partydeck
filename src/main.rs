@@ -148,6 +148,10 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
+    #[cfg(any(feature = "remote", feature="update"))]
+    #[allow(deprecated)]
+    rustls::crypto::ring::default_provider().install_default().unwrap();
+
     println!("[partydeck] Starting eframe app...");
 
     eframe::run_native(

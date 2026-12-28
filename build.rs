@@ -105,6 +105,10 @@ fn main() {
     fs::create_dir_all(&deps_dir).expect(&format!("failed to create directory: {:?}", deps_dir));
 
     #[cfg(feature = "download_deps")]
+    #[allow(deprecated)]
+    rustls::crypto::ring::default_provider().install_default().unwrap();
+
+    #[cfg(feature = "download_deps")]
     for dep in DEPS {
         let releases_dir = deps_dir.join("releases/");
         fs::create_dir_all(&releases_dir)

@@ -579,6 +579,14 @@ impl PartyApp {
         if allow_multiple_instances_on_same_device_check.hovered() {
             self.infotext = "DEFAULT: Disabled\n\nAllow multiple instances on the same device. This can be useful for testing or when one person wants to control multiple instances.".to_string();
         }
+
+        let auto_assign_profiles_check = ui.checkbox(
+            &mut self.options.auto_assign_profiles,
+            "Give new players an unused profile",
+        );
+        if auto_assign_profiles_check.hovered() {
+            self.infotext = "DEFAULT: Disabled\n\nWhen a new player joins, give them the first saved profile that no other player is using instead of Guest. Players join as Guest once every profile is taken.".to_string();
+        }
         
         if ui.button("Erase All Proton Prefix Data").clicked() {
             if yesno(

@@ -42,6 +42,10 @@ function getGamescopeClients() {
       gamescopeClients.push(allClients[i]);
     }
   }
+  // Instances are launched in player order
+  gamescopeClients.sort(function (a, b) {
+    return a.pid - b.pid;
+  });
   return gamescopeClients;
 }
 

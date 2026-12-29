@@ -166,6 +166,7 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(&include_bytes!("../res/icon.png")[..])
                     .expect("Failed to load icon"),
             ),
+        vsync: false,
         ..Default::default()
     };
 

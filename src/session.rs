@@ -125,9 +125,6 @@ impl Instance {
                 .sense(egui::Sense::hover())
                 .layout(egui::Layout::top_down(egui::Align::LEFT)),
             |ui| {
-                ui.set_width(tile_rect.width());
-                ui.set_height(tile_rect.height());
-
                 let frame = egui::Frame::default()
                     .corner_radius(2)
                     .stroke(egui::Stroke::new(2.0, Color32::GRAY));
@@ -141,9 +138,21 @@ impl Instance {
                             .corner_radius(2)
                             .stroke(egui::Stroke::new(2.0, self.color))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.set_height(ui.available_height());
-                                ui.horizontal(|ui| {
+                                // Reserve the frame's content rect, then put the
+                                // row in a clipped child that does not feed its
+                                // overflow back into the frame's layout.
+                                let content_size = ui.available_size();
+                                let (content_rect, _) =
+                                    ui.allocate_exact_size(content_size, egui::Sense::hover());
+
+                                let mut content_ui = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(content_rect)
+                                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                                );
+                                content_ui.shrink_clip_rect(content_rect);
+
+                                content_ui.horizontal(|ui| {
                                     ui.style_mut().spacing.item_spacing.x = 3.0;
 
                                     let move_handle = ui.button("\u{01F5D7}").on_hover_text("Move");
@@ -162,8 +171,6 @@ impl Instance {
                                 });
                             });
                     });
-                    ui.set_width(ui.available_width());
-                    ui.set_height(ui.available_height());
                 });
 
                 if let Some(dropped) = dropped_payload.1 {

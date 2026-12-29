@@ -24,7 +24,7 @@ impl Screen for InstancesScreen {
     fn panels(&self, state: &AppState) -> Panels {
         Panels {
             right: self.show_right_panel,
-            bottom: self.show_bottom_panel.then_some(160.0),
+            bottom: self.show_bottom_panel.then_some(180.0),
             ..Panels::standard(state)
         }
     }
@@ -201,38 +201,62 @@ impl InstancesScreen {
 
     fn preview(&mut self, state: &mut AppState, ui: &mut Ui) {
         ui.centered_and_justified(|ui| {
-            egui::Frame::NONE
-                .fill(Color32::from_gray(80))
-                .inner_margin(2.0)
-                .corner_radius(2)
-                .show(ui, |ui| {
-                    let target_res = state.session.selected_display().get_edit_monitor_size(&state.monitors);
-                    let aspect_ratio = target_res.width as f32 / target_res.height as f32;
-                    let height = (ui.available_width() / aspect_ratio).min(ui.available_height());
-                    let width = height * aspect_ratio;
-                    ui.set_height(height);
-                    ui.set_width(width);
+            let target_res = state
+                .session
+                .selected_display()
+                .get_edit_monitor_size(&state.monitors);
+            let aspect_ratio = target_res.width as f32 / target_res.height as f32;
 
-                    let display: &mut Display = state.session.selected_display();
-                    if display.is_empty() {
-                        let mut remove_display = false;
-                        ui.vertical_centered(|ui| {
-                            ui.add_space((ui.available_height() / 2.0 - 15.0).max(0.0));
-                            ui.label("No instances, click \"New instance\" to add.");
-                            if state.session.displays.len() > 1
-                                && ui.button("Remove display").clicked()
-                            {
-                                remove_display = true;
-                            }
-                        });
-                        if remove_display {
-                            self.remove_selected_display(state);
-                        }
-                    } else {
-                        let action = display.editor_ui(ui, width, height, target_res);
-                        self.apply_instance_action(state, action);
+            const FRAME_MARGIN: f32 = 2.0;
+            let available = ui.available_size();
+            let max_content_width = (available.x - FRAME_MARGIN * 2.0).max(0.0);
+            let max_content_height = (available.y - FRAME_MARGIN * 2.0).max(0.0);
+            let content_height = (max_content_width / aspect_ratio).min(max_content_height);
+            let content_width = content_height * aspect_ratio;
+
+            let (outer_rect, _) = ui.allocate_exact_size(
+                egui::vec2(
+                    content_width + FRAME_MARGIN * 2.0,
+                    content_height + FRAME_MARGIN * 2.0,
+                ),
+                egui::Sense::hover(),
+            );
+            
+            // Not sure if this is needed
+            ui.painter().rect_filled(
+                outer_rect,
+                egui::CornerRadius::same(2),
+                Color32::from_gray(80),
+            );
+
+            let content_rect = outer_rect.shrink(FRAME_MARGIN);
+            let mut content_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(content_rect)
+                    .layout(egui::Layout::top_down(egui::Align::LEFT)),
+            );
+            content_ui.shrink_clip_rect(content_rect);
+
+            let display: &mut Display = state.session.selected_display();
+            if display.is_empty() {
+                let mut remove_display = false;
+                content_ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() / 2.0 - 15.0).max(0.0));
+                    ui.label("No instances, click \"New instance\" to add.");
+                    if state.session.displays.len() > 1
+                        && ui.button("Remove display").clicked()
+                    {
+                        remove_display = true;
                     }
                 });
+                if remove_display {
+                    self.remove_selected_display(state);
+                }
+            } else {
+                let action =
+                    display.editor_ui(&mut content_ui, content_width, content_height, target_res);
+                self.apply_instance_action(state, action);
+            }
         });
     }
 
@@ -322,8 +346,10 @@ impl InstancesScreen {
         });
 
 
+
         ui.horizontal(|ui| {
             let selected_display = state.session.selected_display();
+            let monitor_type = selected_display.monitor_type.clone();
             let mut monitor_size = selected_display.monitor_size.clone();
 
             ui.label("🖵 Size");
@@ -346,7 +372,15 @@ impl InstancesScreen {
                     let selected_value_override = if let MonitorSizeOptions::Override{..} = &monitor_size {
                         monitor_size.clone()
                     } else {
-                        MonitorSizeOptions::Override(MonitorSize::default())
+                        MonitorSizeOptions::Override(match monitor_type {
+                            MonitorSelection::Native(monitor_idx) => state.monitors.get(monitor_idx).map(|mon| {
+                                MonitorSize {
+                                    height: mon.size().height,
+                                    width: mon.size().width,
+                                }
+                            }).unwrap_or_default(),
+                            MonitorSelection::Windowed => Default::default(),
+                        })
                     };
                     ui.selectable_value(
                         &mut monitor_size,
@@ -362,22 +396,22 @@ impl InstancesScreen {
 
             if let MonitorSizeOptions::Override(override_size) = &mut monitor_size {
                 ui.label("Override: ");
-                ui.add_space(10.0);
                 ui.add(
                     egui::DragValue::new(&mut override_size.width)
                         .range(1..=8192)
-                        .speed(0.2),
+                        .speed(20),
                 );
                 ui.label("x");
                 ui.add(
                     egui::DragValue::new(&mut override_size.height)
                         .range(1..=8192)
-                        .speed(0.2),
+                        .speed(20),
                 );
             }
 
             state.session.selected_display_mut().monitor_size = monitor_size;
         });
+
 
         state.session.selected_display_mut().layout.editor(ui);
     }

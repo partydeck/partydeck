@@ -10,6 +10,7 @@ use super::events::AppEventSender;
 use super::screens::Route;
 use super::toasts::Toasts;
 use crate::audio_video::egl::EglApi;
+use crate::audio_video::helper_egui::EguiHelper;
 use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
 use crate::handler::{Handler, scan_handlers};
 use crate::input;
@@ -38,6 +39,7 @@ pub struct AppState {
 
     pub egl: Arc<EglApi>,
     pub pipewire: Option<PipewireInstance>,
+    pub egui_helper: EguiHelper,
 
     pub input_state: input::InputState,
 
@@ -106,6 +108,8 @@ impl AppState {
             .inspect_err(|e| eprintln!("Failed to start pipewire thread: {e}"))
             .ok();
 
+        let egui_helper = EguiHelper::new(ctx.clone()); 
+
         if let Some(pw) = &pipewire {
             let ctx_clone = ctx.clone();
             // Without this, audio channel movement will take a while.
@@ -143,6 +147,7 @@ impl AppState {
             toasts,
             egl,
             pipewire,
+            egui_helper,
             input_state,
             #[cfg(feature = "remote")]
             remote_con,

@@ -14,8 +14,11 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use evdev::{InputEvent, RelativeAxisCode};
 use pipewire as pw;
+use wayland_backend::client::WaylandError;
 use wayland_client::protocol::wl_registry;
 use wayland_client::{Connection, Dispatch, Proxy};
+
+use crate::audio_video::helper_egui::EguiHelperSender;
 
 use super::egl::EglApi;
 use super::pipewire::{PipewireCommand, PipewireID, PipewireVideoStream};
@@ -146,6 +149,8 @@ impl GamescopeWaylandState {
         let unix_socket = std::os::unix::net::UnixStream::connect(path)
             .map_err(|e| format!("Failed to connect to wayland socket: {e}"))?;
 
+        let _ = unix_socket.set_nonblocking(true);
+
         let conn = Connection::from_socket(unix_socket)
             .map_err(|e| format!("Connection error in wayland setup: {e}"))?;
         let event_queue = Arc::new(Mutex::new(conn.new_event_queue()));
@@ -175,6 +180,9 @@ impl GamescopeWaylandState {
         locked_event_queue
             .roundtrip(&mut state)
             .map_err(|e| format!("Roundtrip failed: {e}"))?;
+
+
+        state.get_size()?;
 
         // Get pipewire id in second round trip.
         locked_event_queue
@@ -213,6 +221,15 @@ impl GamescopeWaylandState {
             internal.x as u32,
             internal.y as u32,
         );
+
+        self.latest_output_size = Rect {
+            min: Pos2::ZERO,
+            max: Pos2 {
+                x: nested.x as f32,
+                y: nested.y as f32,
+            },
+        };
+
         self.has_data_to_send = true;
 
         Ok(())
@@ -294,22 +311,33 @@ impl GamescopeWaylandState {
         self.has_data_to_send = true;
         Ok(())
     }
-
-    pub fn round_trip(&mut self) -> Result<(), String> {
-        if self.has_data_to_send == false {
-            return Ok(());
-        };
+    
+    fn pump(&mut self) -> Result<(), String> {
         let event_queue = self.event_queue.clone();
         let mut locked_event_queue = event_queue
             .lock()
             .map_err(|e| format!("Failed to lock event_queue: {e}"))?;
-        locked_event_queue
-            .roundtrip(self)
-            .map_err(|e| format!("Failed to process round trip: {e}"))?;
-        // locked_event_queue.dispatch_pending(self).map_err(|e| format!("Failed to dispatch round trip: {e}"))?;
-        // locked_event_queue.flush().map_err(|e| format!("Failed to process flush trip: {e}"))?;
 
-        self.has_data_to_send = false;
+
+        if self.has_data_to_send {
+            locked_event_queue.flush().map_err(|e| format!("Failed to flush event queue: {e}"))?;
+            self.has_data_to_send = false; 
+        };
+
+
+            
+        match locked_event_queue.prepare_read().map(|guard| guard.read()) {
+            Some(Ok(_)) | None => {
+                locked_event_queue.dispatch_pending(self).map_err(|e| format!("Failed to dispatch: {e}"))?;
+                // Read already handles the process
+            }
+            Some(Err(WaylandError::Io(e))) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                // Just avoids blocking
+            }
+            Some(Err(e)) => return Err(format!("Wayland pump error: {e:?}"))
+        }
+            
+
         Ok(())
     }
 }
@@ -335,13 +363,13 @@ impl InstanceStreamView {
         wayland_state: GamescopeWaylandState,
         sender: pw::channel::Sender<PipewireCommand>,
         streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
-        ctx: &egui::Context,
+        egui_helper_cmd: EguiHelperSender,
         viewport: egui::ViewportId,
     ) -> Result<Self, String> {
         let Some(pipewire_node) = wayland_state.pipewire_node else {
             return Err("Failed to get pw node".to_owned());
         };
-        let video = PipewireVideo::new(egl, pipewire_node, sender, streams, ctx, viewport)
+        let video = PipewireVideo::new(egl, pipewire_node, sender, streams, egui_helper_cmd, viewport)
             .map_err(|e| format!("Failed to create video: {e}"))?;
 
         Ok(Self {
@@ -528,7 +556,7 @@ impl InstanceStreamView {
         self.last_pointer_pos = current_pointer_pos;
         // if self.wayland_state.latest_output_size
         // self.wayland_state.set_size(desired_size, desired_size)?;
-        self.wayland_state.round_trip()?; // Only runs if we actually updated anything.
+        self.wayland_state.pump()?; // Only runs if we actually updated anything.
 
         Ok(response)
     }

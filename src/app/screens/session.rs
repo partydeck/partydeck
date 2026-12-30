@@ -54,6 +54,8 @@ impl Screen for SessionScreen {
                     egui::ViewportId::from_hash_of(&title),
                     state.egl.clone(),
                     pipewire_st,
+                    state.egui_helper.ch.clone(),
+                    
                     display.get_edit_monitor_size(&state.monitors),
                     state.input_state.clone_inner(),
                     self.handler.clone(),

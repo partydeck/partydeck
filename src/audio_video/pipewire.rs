@@ -1,7 +1,5 @@
 use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex, RwLock, atomic::AtomicU64},
-    thread::JoinHandle,
+    collections::HashMap, sync::{Arc, Mutex, RwLock, atomic::AtomicU64}, thread::JoinHandle,
 };
 
 use pipewire::{
@@ -61,7 +59,7 @@ pub enum PipewireCommand {
 }
 pub struct PipewireInstance {
     pub channel: pw::channel::Sender<PipewireCommand>,
-    pub _thread: JoinHandle<()>,
+    _thread: JoinHandle<()>,
     pub video_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
     pub audio_streams: Arc<RwLock<HashMap<PipewireID, PipewireAudioStream>>>,
     pub audio_sinks: Arc<RwLock<HashMap<PipewireID, PipewireAudioSink>>>,
@@ -82,14 +80,12 @@ impl PipewireInstance {
         let thread = std::thread::Builder::new()
             .name("pipewire-thread".into())
             .spawn(move || {
-                if let Err(err) = pipewire_thread_inner(
+                let _ = pipewire_thread_inner(
                     video_streams_clone,
                     audio_streams_clone,
                     audio_sinks_clone,
                     receiver,
-                ) {
-                    eprintln!("Pipewire thread creation error: {err}");
-                }
+                ).inspect_err(|e| eprintln!("Pipewire thread creation error: {e}"));
             })?;
 
         let new_instance = PipewireInstance {

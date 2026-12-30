@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
 
 use eframe::egui;
 use eframe::glow;
@@ -15,6 +14,7 @@ use pipewire as pw;
 
 use super::egl::{EglApi, EglError, EglImage};
 
+use crate::audio_video::helper_egui::{EguiHelperCommand, EguiHelperSender};
 use crate::audio_video::pipewire::{
     DmaBufFrame, PipewireCommand, PipewireID, PipewireListener, PipewireVideoStream,
 };
@@ -247,13 +247,13 @@ impl PipewireVideo {
         target: PipewireID,
         sender: pw::channel::Sender<PipewireCommand>,
         streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
-        ctx: &egui::Context,
+        egui_helper_cmd: EguiHelperSender,
         viewport: egui::ViewportId,
     ) -> Result<Self, Error> {
         let renderer = Renderer::new(egl)?;
         let renderer = Arc::new(Mutex::new(renderer));
 
-        let ctx_clone = ctx.clone();
+        let egui_helper_cmd_clone = egui_helper_cmd.clone();
 
         Ok(PipewireVideo {
             renderer,
@@ -262,7 +262,7 @@ impl PipewireVideo {
                 sender,
                 target,
                 Box::new(move || {
-                    ctx_clone.request_repaint_after_for(Duration::from_nanos(1), viewport);
+                    let _ = egui_helper_cmd_clone.send(EguiHelperCommand::RequestRedraw(viewport));
                 }),
             ),
             streams,

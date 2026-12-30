@@ -11,6 +11,7 @@ use winit::monitor::MonitorHandle;
 use crate::app::PartyConfig;
 use crate::audio_video::egl::EglApi;
 use crate::audio_video::gamescope::{GamescopeWaylandState, InstanceStreamView};
+use crate::audio_video::helper_egui::EguiHelperSender;
 use crate::audio_video::pipewire::{
     PipewireCommand, PipewireID, PipewireInstance, PipewireVideoStream,
 };
@@ -57,6 +58,8 @@ pub struct InstanceLaunched {
     pub egl: Arc<EglApi>,
     pub pw_sender: pw::channel::Sender<PipewireCommand>,
     pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+    pub egui_helper_cmd: EguiHelperSender,
+
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
 
@@ -214,6 +217,8 @@ impl Instance {
             egl: upper_launch_data.egl.clone(),
             pw_sender: upper_launch_data.pw_sender.clone(),
             pw_streams: upper_launch_data.pw_streams.clone(),
+            egui_helper_cmd: upper_launch_data.egui_helper_cmd.clone(),
+            
             ctx: upper_launch_data.ctx.clone(),
             viewport_id: upper_launch_data.viewport_id.clone(),
             stream_view: None,
@@ -363,7 +368,7 @@ impl Instance {
             }; // Follow as I think gamescope does.
             let wayland_socket_path = std::path::PathBuf::from(xdg_runtime_dir).join(wl_display);
 
-            let Ok(mut wayland_state) = GamescopeWaylandState::new(&wayland_socket_path)
+            let Ok(wayland_state) = GamescopeWaylandState::new(&wayland_socket_path)
                 .inspect_err(|e| {
                     eprintln!("Failed to connect to wayland server ({wayland_socket_path:#?}): {e}")
                 })
@@ -372,23 +377,12 @@ impl Instance {
                 return InstanceLaunchedStatus::Failed;
             };
 
-            // todo fix this if it matters.
-            if wayland_state
-                .get_size()
-                .and_then(|_| wayland_state.round_trip())
-                .is_err()
-            {
-                eprintln!("WL state failed to round trip");
-                launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
-                return InstanceLaunchedStatus::Failed;
-            }
-
             let Ok(stream_view) = InstanceStreamView::new(
                 &launch_data.egl.clone(),
                 wayland_state,
                 launch_data.pw_sender.clone(),
                 launch_data.pw_streams.clone(),
-                &launch_data.ctx,
+                launch_data.egui_helper_cmd.clone(),
                 launch_data.viewport_id,
             )
             .inspect_err(|e| eprintln!("Failed to start instance view: {e}")) else {
@@ -467,6 +461,7 @@ pub struct DisplayLaunched {
     pub egl: Arc<EglApi>,
     pub pw_sender: pw::channel::Sender<PipewireCommand>,
     pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+    pub egui_helper_cmd: EguiHelperSender,
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
 }
@@ -579,6 +574,7 @@ impl Display {
         viewport_id: egui::ViewportId,
         egl: Arc<EglApi>,
         pw: &PipewireInstance,
+        egui_helper_cmd: EguiHelperSender,
         mon_size: MonitorSize,
         input_handler: Arc<Mutex<InputStateInner>>,
         handler: Handler,
@@ -588,6 +584,7 @@ impl Display {
             egl: egl,
             pw_sender: pw.channel.clone(),
             pw_streams: pw.video_streams.clone(),
+            egui_helper_cmd: egui_helper_cmd.clone(),
             ctx: ui.ctx().clone(),
             viewport_id,
         };

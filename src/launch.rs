@@ -352,6 +352,7 @@ pub fn launch_cmds(
             cmd.env("SteamClientLaunch", "1");
             cmd.env("SteamEnv", "1");
             if let Some(appid) = h.steam_appid {
+                cmd.env("GAMEID", &appid.to_string());
                 cmd.env("SteamAppId", &appid.to_string());
                 cmd.env("SteamGameId", &appid.to_string());
                 cmd.env("SteamOverlayGameId", &appid.to_string());

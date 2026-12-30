@@ -179,12 +179,8 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
             cmd.arg("--mangoapp");
         }
 
-        // if cfg.gamescope_force_grab_cursor {
-        //     cmd.arg("--force-grab-cursor");
-        // }
-
-        // Not impl
-        // cmd.args(["-r", &plan.displays[instance.display].refresh_rate.to_string()]);
+        
+        cmd.args(["-r", &launch_data.refresh_rate.to_string()]);
 
 
 

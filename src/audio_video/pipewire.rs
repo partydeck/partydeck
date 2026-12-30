@@ -560,8 +560,6 @@ impl PipewireVideoStream {
                 },
             )
             .process(move |stream: &pipewire::stream::Stream, stream_metadata| {
-                // Drain to the newest available buffer; reassigning `newest` drops
-                // (and thereby re-queues) the previous one.
                 let mut newest = None;
                 while let Some(buf) = stream.dequeue_buffer() {
                     newest = Some(buf);

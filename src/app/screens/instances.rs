@@ -318,6 +318,7 @@ impl InstancesScreen {
         ui.horizontal(|ui| {
             let selected_display = state.session.selected_display();
             let mut monitor_type = selected_display.monitor_type.clone();
+            let mut refresh_rate = selected_display.monitor_refresh_rate.clone();
 
             ui.label("🖵 Monitor");
             egui::ComboBox::from_id_salt("setup_display_monitor")
@@ -342,7 +343,16 @@ impl InstancesScreen {
                     );
                 });
 
+            ui.add_space(10.0);
+            ui.label("FPS cap: ");
+            ui.add(
+                egui::DragValue::new(&mut refresh_rate)
+                    .range(1..=2000)
+                    .speed(20),
+            );
+
             state.session.selected_display_mut().monitor_type = monitor_type;
+            state.session.selected_display_mut().monitor_refresh_rate = refresh_rate;
         });
 
 
@@ -411,7 +421,6 @@ impl InstancesScreen {
 
             state.session.selected_display_mut().monitor_size = monitor_size;
         });
-
 
         state.session.selected_display_mut().layout.editor(ui);
     }

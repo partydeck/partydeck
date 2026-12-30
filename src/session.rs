@@ -50,6 +50,7 @@ pub struct InstanceLaunched {
     pub last_error_dont_retry: Option<InstanceLaunchedStatus>,
 
     pub start_instant: Instant, // Time to wait for to start gamescope. (any time past this we are running)
+    pub refresh_rate: u32,
     pub gamescope_proc: Option<(RemoteNamespace, OwnedFd, Instant)>,
     pub stream_view: Option<InstanceStreamView>,
 
@@ -210,6 +211,7 @@ impl Instance {
 
             last_error_dont_retry: None,
             start_instant: next_timeout.clone(),
+            refresh_rate: upper_launch_data.refresh_rate,
             gamescope_proc: None,
 
             input_handler,
@@ -464,6 +466,7 @@ pub struct DisplayLaunched {
     pub egui_helper_cmd: EguiHelperSender,
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
+    pub refresh_rate: u32,
 }
 
 
@@ -497,14 +500,26 @@ impl Default for MonitorSize {
     }
 }
 
-#[derive(Default)]
 pub struct Display {
     pub monitor_type: MonitorSelection,
     pub monitor_size: MonitorSizeOptions,
+    pub monitor_refresh_rate: u32,
     pub layout: Layout,
     pub instances: Vec<Instance>,
 
     pub launch_data: Option<DisplayLaunched>, // If this is not none, will run all of the container_ui
+}
+impl Default for Display {
+    fn default() -> Self {
+        Self { 
+            monitor_type: Default::default(), 
+            monitor_size: Default::default(), 
+            monitor_refresh_rate: 60, 
+            layout: Default::default(), 
+            instances: Default::default(), 
+            launch_data: Default::default() 
+        }
+    }
 }
 
 impl Display {
@@ -587,6 +602,7 @@ impl Display {
             egui_helper_cmd: egui_helper_cmd.clone(),
             ctx: ui.ctx().clone(),
             viewport_id,
+            refresh_rate: self.monitor_refresh_rate,
         };
 
         let layout = self.window_positions(mon_size.width, mon_size.height);

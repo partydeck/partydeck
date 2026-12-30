@@ -29,6 +29,8 @@ impl SessionScreen {
 
 impl Screen for SessionScreen {
     fn ui(&mut self, state: &mut AppState, ui: &mut egui::Ui) {
+        let debug_overlays_enabled = state.options.debug_overlays;
+
         let session_data_arc = self.session_data.clone();
         let mut session_data = self.session_data.lock().unwrap();
 
@@ -55,7 +57,7 @@ impl Screen for SessionScreen {
                     state.egl.clone(),
                     pipewire_st,
                     state.egui_helper.ch.clone(),
-                    
+
                     display.get_edit_monitor_size(&state.monitors),
                     state.input_state.clone_inner(),
                     self.handler.clone(),
@@ -92,6 +94,12 @@ impl Screen for SessionScreen {
                 viewport_builder = viewport_builder.with_monitor(monitor_idx);
             }
 
+            let viewport_timing_info = Mutex::new(ViewportExtraInfo {
+                idx: 0,
+                previous_fps: [0.0;64],
+                previous_cpu: [0;64],
+            });
+
             ui.ctx().show_viewport_deferred(
                 egui::ViewportId::from_hash_of(&title),
                 viewport_builder,
@@ -99,7 +107,35 @@ impl Screen for SessionScreen {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
                         .show(ui, |ui| {
+                            let mut vp_lock = viewport_timing_info.lock().unwrap();
+
+                            let start_instant = Instant::now();
+
                             display_ui(ui, cloned_session_data_arc.clone(), &toasts, idx);
+
+                            if debug_overlays_enabled {
+                                let fps = ui.input(|i| {
+                                    if i.stable_dt > 0.0 {1.0/i.stable_dt} else {0.0}
+                                });
+                                let cpu_time = start_instant.elapsed().as_nanos() as u32;
+
+                                let idx = vp_lock.idx;
+                                vp_lock.previous_cpu[idx as usize] = cpu_time;
+                                vp_lock.previous_fps[idx as usize] = fps;
+                                vp_lock.idx = (idx+1)%64;
+
+                                ui.debug_painter().text(
+                                    egui::Pos2 { x: 0.0, y: 0.0 }, 
+                                    egui::Align2::LEFT_TOP, 
+                                    format!(
+                                        "FPS: {:.2}, CPU: {:.0}ns",
+                                        vp_lock.previous_fps.iter().fold(0.0, |sum, &a| sum + f64::from(a))/64.0, 
+                                        vp_lock.previous_cpu.iter().fold(0.0, |sum, &a| sum + f64::from(a))/64.0, 
+                                    ),
+                                    egui::FontId::proportional(16.0), 
+                                    egui::Color32::RED
+                                );
+                            }
                         });
                 },
             );
@@ -185,4 +221,11 @@ fn display_ui(ui: &mut egui::Ui, session_data: Arc<Mutex<Session>>, _toasts: &To
         }
         ui.request_repaint_of(egui::ViewportId::ROOT);
     }
+}
+
+// Currently debug only.
+pub struct ViewportExtraInfo {
+    pub idx: u8,
+    pub previous_fps: [f32; 64],
+    pub previous_cpu: [u32; 64],
 }

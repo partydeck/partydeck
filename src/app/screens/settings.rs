@@ -168,6 +168,13 @@ impl SettingsScreen {
         );
         self.hint(disable_mount_gamedirs_check.hovered(), "DEFAULT: Disabled\n\nBy default, PartyDeck mounts game directories using fuse-overlayfs to let each instance write to the game's directory without conflicting with each other or affecting the game's installation. In addition, this lets handlers overlay content like mods or config files onto the game directory. Enabling this forces instances to launch from the original game directory without mounting, which will prevent handlers from using built-in mods, but may be useful for diagnosing issues.");
 
+        let debug_overlays = ui.checkbox(
+            &mut state.options.debug_overlays,
+            "(Debug) Show debug overlay",
+        );
+        self.hint(debug_overlays.hovered(), "DEFAULT: Disabled\n\nShow the debug overlay in our launched windows for real output frame timings and information.");
+
+
         ui.separator();
 
         if ui.button("Open PartyDeck Data Folder").clicked() {

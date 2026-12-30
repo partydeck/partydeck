@@ -44,6 +44,8 @@ pub struct PartyConfig {
     pub check_for_updates: bool,
     #[serde(default = "default_websocket_server")]
     pub websocket_server: String,
+    #[serde(default)]
+    pub debug_overlays: bool,
 }
 
 impl Default for PartyConfig {
@@ -59,6 +61,7 @@ impl Default for PartyConfig {
             disable_mount_gamedirs: false,
             check_for_updates: true,
             websocket_server: default_websocket_server(),
+            debug_overlays: false,
         }
     }
 }

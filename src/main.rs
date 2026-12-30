@@ -121,10 +121,6 @@ fn main() -> eframe::Result {
     remove_guest_profiles().unwrap();
     clear_tmp().unwrap();
 
-    let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
-        .iter()
-        .any(|var| std::env::var(var).is_ok_and(|value| !value.is_empty()));
-
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1080.0, 580.0])
@@ -136,7 +132,7 @@ fn main() -> eframe::Result {
             ),
         renderer: eframe::Renderer::Glow,
         glow_options: eframe::egui_glow::GlowConfiguration {
-            vsync: !wayland,
+            vsync: false,
             api_preference: GlutinApiPreference::PreferEgl,
             ..Default::default()
         },

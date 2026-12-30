@@ -115,7 +115,7 @@ impl Screen for SessionScreen {
 
                             if debug_overlays_enabled {
                                 let fps = ui.input(|i| {
-                                    if i.stable_dt > 0.0 {1.0/i.stable_dt} else {0.0}
+                                    if i.unstable_dt > 0.0 {1.0/i.unstable_dt} else {0.0}
                                 });
                                 let cpu_time = start_instant.elapsed().as_nanos() as u32;
 

@@ -560,3 +560,45 @@ pub fn string_clip_len<'a>(str: impl Into<&'a str>, len: usize) -> String {
         str.to_string()
     }
 }
+
+
+
+
+// Helper you can use like this, because I kept running into timing issues because I am bad at debugging.
+// crate::util::debug_periodic("EGUI_CB", 5.0, |count| {println!("CB: {:.1}", (count as f32)/5.0)});
+
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+#[allow(unused)]
+static COUNTS: OnceLock<Mutex<HashMap<String, (Instant, usize)>>> = OnceLock::new();
+
+#[allow(unused)]
+pub fn debug_periodic<F>(key: &str, seconds: f64, callback: F)
+where
+    F: FnOnce(usize),
+{
+    let now = Instant::now();
+    let counts = COUNTS.get_or_init(|| Mutex::new(HashMap::new()));
+
+    let count_to_report = {
+        let mut counts = counts.lock().unwrap();
+        let state = counts.entry(key.to_owned()).or_insert_with(|| (now, 0));
+
+        state.1 += 1;
+
+        if state.0.elapsed() >= Duration::from_secs_f64(seconds) {
+            state.0 = now;
+            Some(std::mem::replace(&mut state.1, 0))
+        } else {
+            None
+        }
+    };
+
+    if let Some(count) = count_to_report {
+        callback(count);
+    }
+}

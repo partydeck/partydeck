@@ -534,15 +534,12 @@ impl PartyApp {
             self.infotext = "DEFAULT: Enabled\nWARNING: CONTACTS GITHUB'S SERVERS ON EVERY LAUNCH\n\nMakes partydeck check online for updates durring each launch, and notfies the user when a new version is available.".to_string();
         }
 
-        if self.running_in_plasma {
-            let enable_kwin_script_check = ui.checkbox(
-                &mut self.options.enable_kwin_script,
-                "(KDE) Resize instances to fit the screen",
-            );
-
-            if enable_kwin_script_check.hovered() {
-                self.infotext = "DEFAULT: Enabled\n\nResizes/repositions instances to fit the screen using a KWin script. If using a desktop environment or window manager other than KDE Plasma, uncheck this; note that you will need to manually resize and reposition the windows.".to_string();
-            }
+        let enable_kwin_script_check = ui.checkbox(
+            &mut self.options.enable_kwin_script,
+            "(KDE) Resize instances to fit the screen",
+        );
+        if enable_kwin_script_check.hovered() {
+            self.infotext = "DEFAULT: Enabled\n\nResizes/repositions instances to fit the screen using a KWin script. If using a desktop environment or window manager other than KDE Plasma, uncheck this; note that you will need to manually resize and reposition the windows.".to_string();
         }
 
         ui.horizontal(|ui| {

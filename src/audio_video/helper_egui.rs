@@ -38,8 +38,7 @@ pub fn egui_helper_thread(ctx: egui::Context, ch: mpsc::Receiver<EguiHelperComma
             Ok(EguiHelperCommand::RequestRedraw(view_id)) => {
                 ctx.request_repaint_after_for(Duration::from_nanos(1), view_id);
             },
-            Err(e) => {
-                eprintln!("Egui helper CH failed with {e:?}");
+            Err(_) => {
                 break;
             }
         }

@@ -505,6 +505,12 @@ impl InstancesScreen {
             });
 
             ui.separator();
+            ui.horizontal(|ui| {
+                ui.set_max_width(200.0);
+                ui.label("Custom arg");
+                ui.text_edit_singleline(&mut instance.custom_launch_arg);
+            });
+            ui.separator();
 
 
             let mut device_add_remove = None;

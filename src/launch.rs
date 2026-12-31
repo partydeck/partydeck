@@ -284,24 +284,43 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
         cmd.arg(&path_exec);
 
+        let arg_replacements: [(&str, String); 14] = [
+            ("$PROFILE",                inst.profname.clone()),
+            ("$WIDTH",                  launch_data.starting_position.w.to_string()),
+            ("$HEIGHT",                 launch_data.starting_position.h.to_string()),
+            ("$RESOLUTION",             format!(
+                                            "{}x{}", 
+                                            launch_data.starting_position.w,
+                                            launch_data.starting_position.h
+                                        )),
+
+            ("$INSTANCEINDEX",          (
+                                            launch_data.index.instance_idx +
+                                            launch_data.index.display_idx.total_instances_launched_before
+                                        ).to_string()),
+
+            ("$INSTANCECOUNT",          launch_data.index.display_idx.total_number_of_instances.to_string()),
+            ("$INSTANCEINDEXDISPLAY",   launch_data.index.instance_idx.to_string()),
+            ("$INSTANCECOUNTDISPLAY",   launch_data.index.display_instance_count.to_string()),
+            ("$DISPLAYINDEX",           launch_data.index.display_idx.display_idx.to_string()),
+            ("$DISPLAYCOUNT",           launch_data.index.display_idx.total_number_of_displays.to_string()),
+
+            ("$INSTANCEID",             inst.id.0.to_string()),
+            ("$GAMEDIR",                gamedir.os_fmt(win)),
+            ("$HANDLERDIR",             h.path_handler.os_fmt(win)),
+
+            ("$CUSTOM",                 inst.custom_launch_arg.to_string()),
+        ];
+
         for arg in shell_words::split(&h.args).context("Splitting arguments in handler")? {
-            let processed_arg = match &arg as &str {
-                "$PROFILE" => &inst.profname,
-                "$WIDTH" => &launch_data.starting_position.w.to_string(),
-                "$HEIGHT" => &launch_data.starting_position.h.to_string(),
-                "$RESOLUTION" => &format!(
-                    "{}x{}",
-                    launch_data.starting_position.w, launch_data.starting_position.h
-                ),
-                // "$INSTANCECOUNT" => &plan.instances.len().to_string(), // TODO
-                // "$INSTANCENUM" => &i.to_string(), // TODO
-                "$INSTANCEID" => &inst.id.0.to_string(),
-                "$GAMEDIR" => &gamedir.os_fmt(win),
-                "$HANDLERDIR" => &h.path_handler.os_fmt(win),
-                _ => &String::from(arg),
-            };
+            let processed_arg = arg_replacements.iter().fold(
+                arg, |cur_arg, (r_from, r_to)| {
+                    cur_arg.replace(r_from, r_to)
+                }
+            );
             cmd.arg(processed_arg);
         }
+
 
         if !h.env.is_empty() {
             // TODO This needs fixed, bad split logic.
@@ -310,7 +329,13 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
                     if value == "__UNSET__" {
                         cmd.env_remove(key);
                     } else {
-                        cmd.env(key, value);
+                        let value_modified = arg_replacements.iter().fold(
+                            value.to_string(), |cur_value, (r_from, r_to)| {
+                                cur_value.replace(r_from, r_to)
+                            }
+                        );
+
+                        cmd.env(key, value_modified);
                     }
                 }
             }

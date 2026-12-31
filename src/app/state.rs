@@ -135,7 +135,7 @@ impl AppState {
         )
         .unwrap();
 
-        Self {
+        let mut new = Self {
             options,
             winit_window,
             monitors: Vec::new(),
@@ -151,7 +151,11 @@ impl AppState {
             input_state,
             #[cfg(feature = "remote")]
             remote_con,
-        }
+        };
+        
+        new.rescan_monitors();
+
+        new
     }
 
     pub fn can_launch(&self) -> bool {
@@ -161,9 +165,10 @@ impl AppState {
     pub fn rescan_monitors(&mut self) {
         self.monitors = Vec::new();
 
+        println!("Scanned monitors:");
         for (i,monitor) in self.winit_window.available_monitors().enumerate() {
             if !self.monitors.contains(&monitor) {
-                println!(" {i}: name={:?} size={:?}", monitor.name(), monitor.size());
+                println!(" {i}: name={:?} size={:?} refresh rate={:?}", monitor.name(), monitor.size(), monitor.refresh_rate_millihertz());
                 self.monitors.push(monitor);
             }
         }

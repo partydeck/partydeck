@@ -40,12 +40,20 @@ pub enum InstanceInputEvt {
     InputEvt(InputEvent),
 }
 
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct InstanceLaunchIndex {
+    pub display_idx: DisplayLaunchIndex,
+    pub instance_idx: usize,
+    pub display_instance_count: usize,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct InstanceId(pub u64);
 
 pub struct InstanceLaunched {
     pub handler: Handler,
     pub party_conf: PartyConfig,
+    pub index: InstanceLaunchIndex,
 
     pub last_error_dont_retry: Option<InstanceLaunchedStatus>,
 
@@ -102,6 +110,7 @@ pub struct Instance {
     pub profname: String,
     pub audio_device: Option<String>,
     pub color: Color32,
+    pub custom_launch_arg: String,
 
     pub launch_data: Option<InstanceLaunched>,
 }
@@ -191,6 +200,7 @@ impl Instance {
     pub fn start_instance(
         &mut self,
         next_timeout: &mut Instant,
+        instance_index: InstanceLaunchIndex,
         upper_launch_data: &DisplayLaunched,
         position: WindowPosition,
         input_handler: Arc<Mutex<InputStateInner>>,
@@ -208,6 +218,7 @@ impl Instance {
         self.launch_data = Some(InstanceLaunched {
             handler,
             party_conf,
+            index: instance_index,
 
             last_error_dont_retry: None,
             start_instant: next_timeout.clone(),
@@ -459,6 +470,14 @@ impl Instance {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct DisplayLaunchIndex {
+    pub display_idx: usize,
+    pub total_number_of_instances: usize,
+    pub total_number_of_displays: usize,
+    pub total_instances_launched_before: usize,
+}
+
 pub struct DisplayLaunched {
     pub egl: Arc<EglApi>,
     pub pw_sender: pw::channel::Sender<PipewireCommand>,
@@ -467,6 +486,7 @@ pub struct DisplayLaunched {
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
     pub refresh_rate: u32,
+    pub index: DisplayLaunchIndex,
 }
 
 
@@ -587,6 +607,7 @@ impl Display {
         ui: &mut egui::Ui,
         next_timeout: &mut Instant,
         viewport_id: egui::ViewportId,
+        display_index: DisplayLaunchIndex,
         egl: Arc<EglApi>,
         pw: &PipewireInstance,
         egui_helper_cmd: EguiHelperSender,
@@ -603,16 +624,24 @@ impl Display {
             ctx: ui.ctx().clone(),
             viewport_id,
             refresh_rate: self.monitor_refresh_rate,
+            index: display_index.clone(),
         };
 
         let layout = self.window_positions(mon_size.width, mon_size.height);
 
+        let display_instance_count = self.instances.len();
+
         self.instances
-            .iter_mut()
+            .iter_mut().enumerate()
             .zip(layout)
-            .for_each(|(inst, position)| {
+            .for_each(|((inst_index, inst), position)| {
                 inst.start_instance(
                     next_timeout,
+                    InstanceLaunchIndex { // Todo, I dont like how this is passed.
+                        display_idx: display_index.clone(),
+                        instance_idx: inst_index,
+                        display_instance_count,
+                    },
                     &new_launch_data,
                     position,
                     input_handler.clone(),
@@ -714,6 +743,7 @@ impl Session {
             audio_device: None,
             profname,
             color,
+            custom_launch_arg: String::new(),
             launch_data: None,
         });
         id

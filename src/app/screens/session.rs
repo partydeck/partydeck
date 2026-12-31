@@ -9,7 +9,7 @@ use crate::app::state::AppState;
 use crate::app::toasts::Toasts;
 use crate::audio_video::pipewire::PipewireCommand;
 use crate::handler::Handler;
-use crate::session::{MonitorSelection, Session};
+use crate::session::{DisplayLaunchIndex, MonitorSelection, Session};
 
 pub struct SessionScreen {
     session_data: Arc<Mutex<Session>>,
@@ -43,8 +43,12 @@ impl Screen for SessionScreen {
             self.has_started = true;
             let next_timeout = &mut Instant::now();
 
-            for (idx, display) in session_data.displays.iter_mut().enumerate() {
-                let title = format!("PartyDeck - {}", idx + 1);
+            let total_number_of_instances = session_data.displays.iter().fold(0, |p, d| p+d.instances.len());
+            let total_number_of_displays = session_data.displays.len();
+            let mut total_instances_launched_before = 0;
+
+            for (display_idx, display) in session_data.displays.iter_mut().enumerate() {
+                let title = format!("PartyDeck - {}", display_idx + 1);
                 
                 let Some(ref pipewire_st) = state.pipewire else {
                     return; //TODO replace this
@@ -54,6 +58,12 @@ impl Screen for SessionScreen {
                     ui,
                     next_timeout,
                     egui::ViewportId::from_hash_of(&title),
+                    DisplayLaunchIndex {
+                        display_idx,
+                        total_number_of_instances,
+                        total_number_of_displays,
+                        total_instances_launched_before,
+                    },
                     state.egl.clone(),
                     pipewire_st,
                     state.egui_helper.ch.clone(),
@@ -63,6 +73,8 @@ impl Screen for SessionScreen {
                     self.handler.clone(),
                     state.options.clone(),
                 );
+
+                total_instances_launched_before += display.instances.len();
             }
             println!("Starting display!");
         }
@@ -76,7 +88,6 @@ impl Screen for SessionScreen {
 
         let mut has_alive_session = false;
         for (idx, display) in session_data.displays.iter_mut().enumerate() {
-            // println!("Alive: {}", );
             if !display.is_alive() {
                 continue;
             }

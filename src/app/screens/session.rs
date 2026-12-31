@@ -177,7 +177,7 @@ impl Screen for SessionScreen {
                                     .send(PipewireCommand::Move(stream.id, target_route));
                                 // println!("Moved pw channel!");
                             }
-                            break 'stream_break;
+                            continue 'stream_break;
                         }
                     }
                 }

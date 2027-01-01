@@ -6,23 +6,22 @@
 //! with a [`PipewireVideo`] widget to display the stream and feed hovered
 //! input back into the instance.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use evdev::{InputEvent, RelativeAxisCode};
-use pipewire as pw;
 use wayland_backend::client::WaylandError;
 use wayland_client::protocol::wl_registry;
 use wayland_client::{Connection, Dispatch, Proxy};
 
-use crate::audio_video::helper_egui::EguiHelperSender;
+use crate::audio_video::egui_helper::EguiHelperSender;
+use crate::audio_video::pipewire_video::{PipewireInstanceVideo};
 
 use super::egl::EglApi;
-use super::pipewire::{PipewireCommand, PipewireID, PipewireVideoStream};
-use super::video::PipewireVideo;
+use super::egui_video::PipewireVideo;
 
 mod gamescope_pipewire_wrapper {
     use wayland_client;
@@ -361,15 +360,14 @@ impl InstanceStreamView {
     pub fn new(
         egl: &Arc<EglApi>,
         wayland_state: GamescopeWaylandState,
-        sender: pw::channel::Sender<PipewireCommand>,
-        streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+        pw_vide_refrence: PipewireInstanceVideo,
         egui_helper_cmd: EguiHelperSender,
         viewport: egui::ViewportId,
     ) -> Result<Self, String> {
         let Some(pipewire_node) = wayland_state.pipewire_node else {
             return Err("Failed to get pw node".to_owned());
         };
-        let video = PipewireVideo::new(egl, pipewire_node, sender, streams, egui_helper_cmd, viewport)
+        let video = PipewireVideo::new(egl, pipewire_node, pw_vide_refrence, egui_helper_cmd, viewport)
             .map_err(|e| format!("Failed to create video: {e}"))?;
 
         Ok(Self {

@@ -7,7 +7,7 @@ use eframe::egui;
 use crate::app::screens::Screen;
 use crate::app::state::AppState;
 use crate::app::toasts::Toasts;
-use crate::audio_video::pipewire::PipewireCommand;
+use crate::audio_video::pipewire_audio::PipewireCommandAudio;
 use crate::handler::Handler;
 use crate::session::{DisplayLaunchIndex, MonitorSelection, Session};
 
@@ -154,8 +154,8 @@ impl Screen for SessionScreen {
 
         // Move audio devices, I shouldn't have this code here probably, but it works.
         if let Some(pw) = &state.pipewire
-            && let Ok(streams) = pw.audio_streams.read()
-            && let Ok(sinks) = pw.audio_sinks.read()
+            && let Ok(streams) = pw.audio.audio_streams.read()
+            && let Ok(sinks) = pw.audio.audio_sinks.read()
         {
             let mut sinks_by_discription = HashMap::new();
             for sink in sinks.values() {
@@ -184,9 +184,8 @@ impl Screen for SessionScreen {
                                 && target_route != stream.routed_to.map(|route| route.0)
                             {
                                 let _ = pw
-                                    .channel
-                                    .send(PipewireCommand::Move(stream.id, target_route));
-                                // println!("Moved pw channel!");
+                                    .audio.channel
+                                    .send(PipewireCommandAudio::MoveAudio(stream.id, target_route));
                             }
                             continue 'stream_break;
                         }

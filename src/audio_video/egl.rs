@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use eframe::glow;
 
-use crate::audio_video::pipewire::DmaBufFrame;
 
 #[allow(dead_code)]
 mod sys {
@@ -23,6 +22,8 @@ mod sys {
     pub const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 }
 pub use sys::DRM_FORMAT_XRGB8888;
+
+use crate::audio_video::pipewire_video::DmaBufFrame;
 
 // FFI function-pointer types
 

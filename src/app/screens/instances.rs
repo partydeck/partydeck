@@ -495,7 +495,7 @@ impl InstancesScreen {
                         ui.selectable_value(&mut profile_choice, None, "Default");
                         ui.separator();
                         let Some(ref pw) = state.pipewire else {return};
-                        let Ok(sinks) = pw.audio_sinks.read() else {return};
+                        let Ok(sinks) = pw.audio.audio_sinks.read() else {return};
                         for sink in sinks.iter() {
                             ui.selectable_value(&mut profile_choice, Some(sink.1.description.clone()), &sink.1.description);
                         }

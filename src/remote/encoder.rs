@@ -13,9 +13,9 @@ use std::{
     time::Duration,
 };
 
-use crate::audio_video::pipewire::{
-    DmaBufFrame, PipewireID, PipewireInstance, PipewireListener, PipewireVideoStream,
-};
+use crate::audio_video::{pipewire::{
+    PipewireID, PipewireInstance,
+}, pipewire_video::{DmaBufFrame, PipewireCommandVideo, PipewireListener, PipewireVideoStream}};
 use anyhow::{Context as _, Result};
 use ffmpeg_next::{codec, dictionary, ffi, format::Pixel, frame, rational::Rational};
 use pipewire::channel::Sender;
@@ -56,10 +56,8 @@ struct EncoderInner {
     _encoder_thread: JoinHandle<()>,
 }
 
-use crate::audio_video::pipewire::PipewireCommand;
-
 pub struct EncoderRegistry {
-    pw_channel: Sender<PipewireCommand>,
+    pw_channel: Sender<PipewireCommandVideo>,
     pw_streams: Arc<RwLock<HashMap<u32, Arc<RwLock<PipewireVideoStream>>>>>,
     encoders: Arc<Mutex<HashMap<PipewireID, EncoderInner>>>,
 }
@@ -67,8 +65,8 @@ pub struct EncoderRegistry {
 impl EncoderRegistry {
     pub fn new(pipewire: &PipewireInstance) -> Self {
         Self {
-            pw_channel: pipewire.channel.clone(),
-            pw_streams: pipewire.video_streams.clone(),
+            pw_channel: pipewire.video.channel.clone(),
+            pw_streams: pipewire.video.video_streams.clone(),
             encoders: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -765,4 +763,127 @@ fn create_encoder_frames_ctx(
     }
 
     Ok(frames_ref)
+}
+
+
+// TODO move again
+
+use std::{
+    num::NonZeroUsize,
+    os::fd::BorrowedFd,
+    slice,
+};
+use bytes::Bytes;
+
+use anyhow::{Context, bail};
+
+use image::{ColorType, RgbImage, codecs::jpeg::JpegEncoder, imageops::FilterType};
+
+use nix::sys::mman::{MapFlags, ProtFlags, mmap, munmap};
+
+pub fn dmabuf_bgrx_to_jpeg(frame: &DmaBufFrame) -> Result<Bytes> {
+    let width = frame.width;
+    let height = frame.height;
+
+    if width == 0 || height == 0 {
+        bail!("image dimensions must be non-zero");
+    }
+
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+
+    let row_bytes = width_usize
+        .checked_mul(4)
+        .context("input row size overflow")?;
+
+    let stride = usize::try_from(frame.stride).context("stride must be non-negative")?;
+
+    if stride < row_bytes {
+        bail!("stride is smaller than width * 4");
+    }
+
+    let input_len = stride
+        .checked_mul(height_usize)
+        .context("input image size overflow")?;
+
+    let map_len = NonZeroUsize::new(input_len).context("cannot mmap an empty image")?;
+
+    let borrowed_fd = unsafe { BorrowedFd::borrow_raw(frame.fd as RawFd) };
+
+    let mapped = unsafe {
+        mmap(
+            None,
+            map_len,
+            ProtFlags::PROT_READ,
+            MapFlags::MAP_SHARED,
+            borrowed_fd,
+            frame.offset as i64,
+        )
+    }
+    .context("mmap dmabuf")?;
+
+    // Copy and swizzle BGRX -> RGB while the dmabuf is mapped.
+    let rgb_bytes = unsafe {
+        let bgrx = mapped.as_ptr() as *const u8;
+
+        let mut rgb = Vec::with_capacity(
+            width_usize
+                .checked_mul(height_usize)
+                .and_then(|size| size.checked_mul(3))
+                .context("RGB image size overflow")?,
+        );
+
+        for y in 0..height_usize {
+            let row = slice::from_raw_parts(bgrx.add(y * stride), row_bytes);
+
+            for pixel in row.chunks_exact(4) {
+                rgb.push(pixel[2]); // R
+                rgb.push(pixel[1]); // G
+                rgb.push(pixel[0]); // B
+            }
+        }
+
+        munmap(mapped, input_len).context("munmap dmabuf")?;
+
+        rgb
+    };
+
+    let image =
+        RgbImage::from_raw(width, height, rgb_bytes).context("invalid RGB image dimensions")?;
+
+    // Do not upscale. If either dimension is larger than 512,
+    // scale the image so its largest dimension becomes 512.
+    let largest_dimension = width.max(height);
+
+    let (output_width, output_height) = if largest_dimension > 512 {
+        let scale = 512.0 / largest_dimension as f64;
+
+        let output_width = ((width as f64 * scale).round() as u32).max(1);
+        let output_height = ((height as f64 * scale).round() as u32).max(1);
+
+        (output_width, output_height)
+    } else {
+        (width, height)
+    };
+
+    let resized = if output_width == width && output_height == height {
+        image
+    } else {
+        image::imageops::resize(&image, output_width, output_height, FilterType::Triangle)
+    };
+
+    let mut jpeg = Vec::new();
+
+    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, 40);
+
+    encoder
+        .encode(
+            resized.as_raw(),
+            resized.width(),
+            resized.height(),
+            ColorType::Rgb8.into(),
+        )
+        .context("encode JPEG")?;
+
+    Ok(Bytes::from(jpeg))
 }

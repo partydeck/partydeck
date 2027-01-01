@@ -1,8 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Color32};
 use evdev::InputEvent;
@@ -11,10 +11,8 @@ use winit::monitor::MonitorHandle;
 use crate::app::PartyConfig;
 use crate::audio_video::egl::EglApi;
 use crate::audio_video::gamescope::{GamescopeWaylandState, InstanceStreamView};
-use crate::audio_video::helper_egui::EguiHelperSender;
-use crate::audio_video::pipewire::{
-    PipewireCommand, PipewireID, PipewireInstance, PipewireVideoStream,
-};
+use crate::audio_video::egui_helper::EguiHelperSender;
+use crate::audio_video::pipewire::PipewireInstance;
 use crate::handler::Handler;
 use crate::input::{DeviceRefrence, InputStateInner};
 use crate::launch::launch_game_data;
@@ -22,7 +20,6 @@ use crate::layout::{Layout, WindowPosition};
 use crate::profiles::next_temp_name;
 use crate::unshare::RemoteNamespace;
 use crate::util::next_instance_color;
-use pipewire as pw;
 
 use std::time::{Duration, Instant};
 
@@ -65,8 +62,7 @@ pub struct InstanceLaunched {
     pub input_handler: Arc<Mutex<InputStateInner>>,
 
     pub egl: Arc<EglApi>,
-    pub pw_sender: pw::channel::Sender<PipewireCommand>,
-    pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+    pub pw_refrence: PipewireInstance,
     pub egui_helper_cmd: EguiHelperSender,
 
     pub ctx: egui::Context,
@@ -228,8 +224,7 @@ impl Instance {
             input_handler,
 
             egl: upper_launch_data.egl.clone(),
-            pw_sender: upper_launch_data.pw_sender.clone(),
-            pw_streams: upper_launch_data.pw_streams.clone(),
+            pw_refrence: upper_launch_data.pw_refrence.clone(),
             egui_helper_cmd: upper_launch_data.egui_helper_cmd.clone(),
             
             ctx: upper_launch_data.ctx.clone(),
@@ -393,8 +388,7 @@ impl Instance {
             let Ok(stream_view) = InstanceStreamView::new(
                 &launch_data.egl.clone(),
                 wayland_state,
-                launch_data.pw_sender.clone(),
-                launch_data.pw_streams.clone(),
+                launch_data.pw_refrence.video.clone(),
                 launch_data.egui_helper_cmd.clone(),
                 launch_data.viewport_id,
             )
@@ -480,8 +474,7 @@ pub struct DisplayLaunchIndex {
 
 pub struct DisplayLaunched {
     pub egl: Arc<EglApi>,
-    pub pw_sender: pw::channel::Sender<PipewireCommand>,
-    pub pw_streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+    pub pw_refrence: PipewireInstance,
     pub egui_helper_cmd: EguiHelperSender,
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
@@ -618,8 +611,7 @@ impl Display {
     ) {
         let new_launch_data = DisplayLaunched {
             egl: egl,
-            pw_sender: pw.channel.clone(),
-            pw_streams: pw.video_streams.clone(),
+            pw_refrence: pw.clone(),
             egui_helper_cmd: egui_helper_cmd.clone(),
             ctx: ui.ctx().clone(),
             viewport_id,

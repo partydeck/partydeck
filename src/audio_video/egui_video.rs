@@ -14,10 +14,9 @@ use pipewire as pw;
 
 use super::egl::{EglApi, EglError, EglImage};
 
-use crate::audio_video::helper_egui::{EguiHelperCommand, EguiHelperSender};
-use crate::audio_video::pipewire::{
-    DmaBufFrame, PipewireCommand, PipewireID, PipewireListener, PipewireVideoStream,
-};
+use crate::audio_video::egui_helper::{EguiHelperCommand, EguiHelperSender};
+use crate::audio_video::pipewire::PipewireID;
+use crate::audio_video::pipewire_video::{DmaBufFrame, PipewireCommandVideo, PipewireInstanceVideo, PipewireListener, PipewireVideoStream};
 
 /// Errors that can occur while constructing a [`PipewireVideo`].
 #[derive(Debug)]
@@ -236,7 +235,7 @@ impl Drop for Renderer {
 pub struct PipewireVideo {
     renderer: Arc<Mutex<Renderer>>,
     #[allow(unused)]
-    sender: pw::channel::Sender<PipewireCommand>,
+    sender: pw::channel::Sender<PipewireCommandVideo>,
     pub pw_refrence: PipewireListener,
     streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
 }
@@ -245,8 +244,7 @@ impl PipewireVideo {
     pub fn new(
         egl: &Arc<EglApi>,
         target: PipewireID,
-        sender: pw::channel::Sender<PipewireCommand>,
-        streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+        pw_video_refrence: PipewireInstanceVideo,
         egui_helper_cmd: EguiHelperSender,
         viewport: egui::ViewportId,
     ) -> Result<Self, Error> {
@@ -257,15 +255,15 @@ impl PipewireVideo {
 
         Ok(PipewireVideo {
             renderer,
-            sender: sender.clone(),
+            sender: pw_video_refrence.channel.clone(),
             pw_refrence: PipewireListener::new(
-                sender,
+                pw_video_refrence.channel,
                 target,
                 Box::new(move || {
                     let _ = egui_helper_cmd_clone.send(EguiHelperCommand::RequestRedraw(viewport));
                 }),
             ),
-            streams,
+            streams: pw_video_refrence.video_streams,
         })
     }
 

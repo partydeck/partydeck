@@ -1,5 +1,7 @@
 pub mod egl;
 pub mod gamescope;
 pub mod pipewire;
-pub mod video;
-pub mod helper_egui;
+pub mod pipewire_audio;
+pub mod pipewire_video;
+pub mod egui_video;
+pub mod egui_helper;

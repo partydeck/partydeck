@@ -10,8 +10,9 @@ use super::events::AppEventSender;
 use super::screens::Route;
 use super::toasts::Toasts;
 use crate::audio_video::egl::EglApi;
-use crate::audio_video::helper_egui::EguiHelper;
+use crate::audio_video::egui_helper::EguiHelper;
 use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
+use crate::audio_video::pipewire_audio::PipewireCommandAudio;
 use crate::handler::{Handler, scan_handlers};
 use crate::input;
 use crate::session::{MonitorSelection, Session};
@@ -111,16 +112,15 @@ impl AppState {
         let egui_helper = EguiHelper::new(ctx.clone()); 
 
         if let Some(pw) = &pipewire {
-            let ctx_clone = ctx.clone();
             // Without this, audio channel movement will take a while.
             let _ = pw
-                .channel
-                .send(PipewireCommand::SetAudioCallback(Some(Box::new(
+                .audio.channel
+                .send(PipewireCommandAudio::SetAudioCallback(Some(Box::new({
+                    let ctx = ctx.clone();
                     move || {
-                        ctx_clone
-                            .request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
-                    },
-                ))));
+                        ctx.request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
+                    }
+                }))));
         }
 
         let input_state = input::InputState::new(toasts.clone()).unwrap();

@@ -12,11 +12,8 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     remote::{
-        encoder::{EncoderReference, EncoderRegistry},
-        rtc::RemoteClient,
-    },
-    session::InstanceInputEvt,
-    util::dmabuf_bgrx_to_jpeg,
+        encoder::{EncoderReference, EncoderRegistry, dmabuf_bgrx_to_jpeg}, rtc::RemoteClient,
+    }, session::InstanceInputEvt,
 };
 use bytes::{self, Bytes};
 
@@ -182,7 +179,7 @@ pub async fn handle_remote_message(
                         let Some(ref sv) = ld.stream_view else {
                             return None;
                         };
-                        let Ok(pw) = ld.pw_streams.read() else {
+                        let Ok(pw) = ld.pw_refrence.video.video_streams.read() else {
                             return None;
                         };
                         let Some(pw_frame) = pw.get(&sv.pipewire_node()) else {

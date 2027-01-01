@@ -33,7 +33,7 @@ impl PipewireInstanceAudio {
             receiver
         )
     }
-    pub fn start<'a>(
+    pub (crate) fn start<'a>(
         &self,
         receiver: pw::channel::Receiver<PipewireCommandAudio>,
         mainloop: &'a MainLoopRc,

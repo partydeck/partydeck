@@ -34,7 +34,7 @@ impl PipewireInstanceVideo {
             receiver
         )
     }
-    pub fn start<'a>(
+    pub (crate) fn start<'a>(
         &self,
         receiver: pw::channel::Receiver<PipewireCommandVideo>,
         mainloop: &'a MainLoopRc,

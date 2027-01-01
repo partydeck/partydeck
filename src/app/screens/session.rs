@@ -9,7 +9,7 @@ use crate::app::state::AppState;
 use crate::app::toasts::Toasts;
 use crate::audio_video::pipewire_audio::PipewireCommandAudio;
 use crate::handler::Handler;
-use crate::session::{DisplayLaunchIndex, MonitorSelection, Session};
+use crate::session::{display::{DisplayLaunchIndex, MonitorSelection}, session::Session};
 
 pub struct SessionScreen {
     session_data: Arc<Mutex<Session>>,

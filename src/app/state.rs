@@ -11,11 +11,11 @@ use super::screens::Route;
 use super::toasts::Toasts;
 use crate::audio_video::egl::EglApi;
 use crate::audio_video::egui_helper::EguiHelper;
-use crate::audio_video::pipewire::{PipewireCommand, PipewireInstance};
+use crate::audio_video::pipewire::PipewireInstance;
 use crate::audio_video::pipewire_audio::PipewireCommandAudio;
 use crate::handler::{Handler, scan_handlers};
 use crate::input;
-use crate::session::{MonitorSelection, Session};
+use crate::session::{display::MonitorSelection, session::Session};
 
 #[cfg(feature = "remote")]
 use crate::remote::encoder;

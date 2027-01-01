@@ -19,7 +19,7 @@ use eframe::egui;
 use super::state::AppState;
 use crate::handler::Handler;
 use crate::input::PadButton;
-use crate::session::Session;
+use crate::session::session::Session;
 
 pub enum Route {
     Home,

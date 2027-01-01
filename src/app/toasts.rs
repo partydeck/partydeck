@@ -1,4 +1,4 @@
-use crate::session::InstanceId;
+use crate::session::instance::InstanceId;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

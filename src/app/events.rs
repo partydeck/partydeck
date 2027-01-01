@@ -5,7 +5,7 @@ use eframe::egui;
 
 use super::state::AppState;
 use super::toasts::Severity;
-use crate::session::InstanceId;
+use crate::session::instance::InstanceId;
 use crate::util::remove_trash;
 
 /// Status feedback from background threads to the UI.

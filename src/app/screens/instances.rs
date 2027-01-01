@@ -8,7 +8,7 @@ use crate::app::state::AppState;
 use crate::input::{DeviceRefrence, DeviceType};
 use crate::layout::LayoutKind;
 use crate::profiles::{next_temp_name, scan_profiles};
-use crate::session::{Display, InstanceAction, InstanceId, MonitorSelection, MonitorSize, MonitorSizeOptions};
+use crate::session::{instance::{InstanceAction, InstanceId}, display::{Display, MonitorSelection, MonitorSize, MonitorSizeOptions}};
 
 #[cfg(feature = "remote")]
 use crate::remote::websocket::WebsocketConnectionStatus;

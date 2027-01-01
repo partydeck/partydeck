@@ -2,7 +2,6 @@ mod app;
 mod audio_video;
 mod handler;
 mod input;
-mod launch;
 mod layout;
 mod log;
 mod paths;

@@ -42,7 +42,7 @@ use crate::{
         encoder::{EncoderReference, EncoderRegistry},
         websocket::RemoteConnectionInner,
     },
-    session::InstanceInputEvt,
+    session::instance::InstanceInputEvt,
 };
 use bytes::{self, Bytes};
 

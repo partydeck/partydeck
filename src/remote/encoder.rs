@@ -16,7 +16,7 @@ use std::{
 use crate::audio_video::{pipewire::{
     PipewireID, PipewireInstance,
 }, pipewire_video::{DmaBufFrame, PipewireCommandVideo, PipewireListener, PipewireVideoStream}};
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use ffmpeg_next::{codec, dictionary, ffi, format::Pixel, frame, rational::Rational};
 use pipewire::channel::Sender;
 

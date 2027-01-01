@@ -18,7 +18,7 @@ use tokio_tungstenite::{self, tungstenite};
 use crate::{
     app::toasts,
     remote::{encoder::EncoderRegistry, rtc::RemoteClient},
-    session::Session,
+    session::session::Session,
 };
 
 type WsType =

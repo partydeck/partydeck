@@ -9,7 +9,7 @@ use crate::app::PadFilterType;
 use crate::handler::SDL2Override;
 use crate::paths::{BIN_GSC_KBM, BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
 use crate::profiles::create_profile_gamesave;
-use crate::session::{Instance, InstanceInputEvt};
+use crate::session::instance::{Instance, InstanceInputEvt};
 use crate::unshare::{MountOverlayType, MountType, NamespaceSetup, RemoteNamespace};
 use crate::util::{OsFmt, command_to_bash};
 

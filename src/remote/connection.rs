@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     remote::{
         encoder::{EncoderReference, EncoderRegistry, dmabuf_bgrx_to_jpeg}, rtc::RemoteClient,
-    }, session::InstanceInputEvt,
+    }, session::instance::InstanceInputEvt,
 };
 use bytes::{self, Bytes};
 
@@ -216,7 +216,6 @@ pub async fn handle_remote_message(
             if preview_data.0.is_none()
                 && let Some(dmabuf_fd) = preview_data.1
             {
-                // TODO push onto a new thread!
                 let async_jpeg_conversion =
                     tokio::task::spawn_blocking(move || dmabuf_bgrx_to_jpeg(&dmabuf_fd))
                         .await

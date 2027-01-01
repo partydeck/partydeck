@@ -41,7 +41,7 @@ pub struct AppState {
     pub pipewire: Option<PipewireInstance>,
     pub egui_helper: EguiHelper,
 
-    pub input_state: input::InputState,
+    pub input_state: input::state::InputState,
 
     #[cfg(feature = "remote")]
     pub remote_con: websocket::RemoteConnection,
@@ -120,7 +120,7 @@ impl AppState {
             });
         }
 
-        let input_state = input::InputState::new(toasts.clone()).unwrap();
+        let input_state = input::state::InputState::new(toasts.clone()).unwrap();
 
         #[cfg(feature = "remote")]
         let encoder = encoder_fronend::EncoderRegistry::new(&pipewire.as_ref().unwrap().video);

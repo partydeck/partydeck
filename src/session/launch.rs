@@ -1,4 +1,4 @@
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -7,21 +7,19 @@ use anyhow::Context;
 
 use crate::app::PadFilterType;
 use crate::handler::SDL2Override;
+use crate::input::device::DeviceType;
 use crate::paths::{BIN_GSC_KBM, BIN_UMU_RUN, PATH_PARTY, PATH_RES, PATH_STEAM};
 use crate::profiles::create_profile_gamesave;
 use crate::session::instance::{Instance, InstanceInputEvt};
 use crate::unshare::{MountOverlayType, MountType, NamespaceSetup, RemoteNamespace};
 use crate::util::{OsFmt, command_to_bash};
 
-
-pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()> {
-
-    let Some(ref mut launch_data) = inst.launch_data else {
-        return Ok(());
-    };
+fn prepare_devices(inst: &mut Instance) -> Vec<PathBuf> {
+    let launch_data = inst.launch_data.as_mut().unwrap();
 
     let mut input_state = launch_data.input_handler.lock().unwrap();
     let mut used_dev_paths = Vec::new();
+
     for dev in &mut inst.devices {
         dev.set_grabbed(&mut input_state, true);
 
@@ -32,10 +30,10 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
                 used_dev_paths.push(real_dev.0.clone());
 
                 dev_is_kbm = match real_dev.1.device_type() {
-                    crate::input::DeviceType::Gamepad => false,
-                    crate::input::DeviceType::Keyboard => true,
-                    crate::input::DeviceType::Mouse => true,
-                    crate::input::DeviceType::Other => false,
+                    DeviceType::Gamepad => false,
+                    DeviceType::Keyboard => true,
+                    DeviceType::Mouse => true,
+                    DeviceType::Other => false,
                 };
 
                 break;
@@ -58,8 +56,42 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
                 })),
             );
         }
+
+        let input_events_clone = launch_data.input_events.clone();
+        let ctx = launch_data.ctx.clone();
+        let viewport_id = launch_data.viewport_id.clone();
+
+        dev.set_dev_change_callback(
+            &mut input_state,
+            Some(Box::new(move |dev_path, is_addition| {
+                println!(
+                    "Dev changed on held device: {:#?} - {:#?}",
+                    dev_path, is_addition
+                );
+                if let Some(path) = dev_path
+                    .file_name()
+                    .and_then(|fname| fname.to_str())
+                    .map(|fname| String::from(fname))
+                {
+                    input_events_clone.lock().unwrap().push(if is_addition {
+                        InstanceInputEvt::AddDev(path)
+                    } else {
+                        InstanceInputEvt::RemoveDev(path)
+                    });
+                    ctx.request_repaint_after_for(Duration::from_nanos(1), viewport_id);
+                };
+            })),
+        );
     }
 
+    used_dev_paths
+}
+
+fn prepare_gamescope(inst: &mut Instance) -> anyhow::Result<(Command, OwnedFd)> {
+    let launch_data = inst.launch_data.as_mut().unwrap();
+
+    let h = &launch_data.handler;
+    
     let (ready_read, ready_write) = nix::unistd::pipe().context("Pipe creation error")?;
 
     let mut cmd = Command::new(&*BIN_GSC_KBM);
@@ -85,268 +117,261 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
     ]);
     cmd.args(["--backend", "headless"]);
 
+
+    // Gamescope args
+    if h.use_mangohud {
+        cmd.arg("--mangoapp");
+    }
+    
+    cmd.args(["-r", &launch_data.refresh_rate.to_string()]);
+
+    for split in h.gamescope_args.split(" ") {
+        if split.is_empty() {continue;}
+        cmd.arg(split);
+    }
+
+    cmd.arg("--");
+
+    Ok((cmd, ready_read))
+}
+
+fn prepare_game_wrappers(inst: &mut Instance, bind_paths: &mut Vec<(PathBuf, PathBuf)>, cmd: &mut Command) -> anyhow::Result<()> {
+    let launch_data = inst.launch_data.as_mut().unwrap();
     let h = &launch_data.handler;
     let cfg = &launch_data.party_conf;
-    let mut bind_paths = vec![];
+    
+    let win = h.win();
+    let runtime = h.runtime.as_str();
 
-    create_profile_gamesave(&inst.profname, h).context("Creating game profile")?;
-    // fuse_overlayfs_mount_gamedirs(h, &inst.id, inst.profname.clone()).map_err(|e| e.to_string())?;
-
-    let gamedir = PathBuf::from(h.get_game_rootpath().context("Getting game root path")?);
-
+    if (runtime == "scout" && !PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime").exists())
+        || (runtime == "soldier"
+            && !PATH_STEAM
+                .join("steam/steamapps/common/SteamLinuxRuntime_soldier")
+                .exists())
+        || (runtime == "sniper"
+            && !PATH_STEAM
+                .join("steam/steamapps/common/SteamLinuxRuntime_sniper")
+                .exists()
+            && !PATH_STEAM
+                .join("steam/steamapps/common/SteamLinuxRuntime_sniper-arm64")
+                .exists())
+        || (runtime == "steamrt4"
+            && !PATH_STEAM
+                .join("steam/steamapps/common/SteamLinuxRuntime_4")
+                .exists())
     {
-        let win = h.win();
-        let exec = Path::new(&h.exec);
-        let runtime = h.runtime.as_str();
+        anyhow::bail!(
+            "Steam Runtime {runtime} not found! Runtime must be installed on the same drive that the Steam client is installed on."
+        );
+    }
 
-        if (runtime == "scout" && !PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime").exists())
-            || (runtime == "soldier"
-                && !PATH_STEAM
-                    .join("steam/steamapps/common/SteamLinuxRuntime_soldier")
-                    .exists())
-            || (runtime == "sniper"
-                && !PATH_STEAM
-                    .join("steam/steamapps/common/SteamLinuxRuntime_sniper")
-                    .exists()
-                && !PATH_STEAM
-                    .join("steam/steamapps/common/SteamLinuxRuntime_sniper-arm64")
-                    .exists())
-            || (runtime == "steamrt4"
-                && !PATH_STEAM
-                    .join("steam/steamapps/common/SteamLinuxRuntime_4")
-                    .exists())
-        {
-            anyhow::bail!(
-                "Steam Runtime {runtime} not found! Runtime must be installed on the same drive that the Steam client is installed on."
-            );
+    let path_prof = PATH_PARTY.join("profiles").join(&inst.profname);
+    let path_pfx = PATH_PARTY
+        .join("prefixes")
+        .join(match cfg.proton_separate_pfxs {
+            true => (inst.id.0 + 1).to_string(),
+            false => "1".to_string(),
+        });
+
+    if h.sdl2_override != SDL2Override::No {
+        let path_sdl = match h.sdl2_override {
+            SDL2Override::Srt => {
+                PATH_STEAM.join("bin32/steam-runtime/usr/lib/i386-linux-gnu/libSDL2-2.0.so.0")
+            }
+            SDL2Override::Sys => PathBuf::from("/usr/lib/libSDL2.so"),
+            _ => PathBuf::new(),
+        };
+        cmd.env("SDL_DYNAMIC_API", path_sdl);
+    }
+    if win {
+        let protonpath = match cfg.proton_version.is_empty() {
+            true => "GE-Proton",
+            false => &cfg.proton_version,
+        };
+
+        cmd.env("WINEPREFIX", &path_pfx);
+        cmd.env("PROTON_VERB", "run");
+        cmd.env("PROTONPATH", protonpath);
+        cmd.env("PROTON_DISABLE_HIDRAW", "1");
+        if cfg.proton_wow64 {
+            cmd.env("PROTON_USE_WOW64", "1");
+        }
+    }
+    if cfg.pad_filter_type != PadFilterType::NoSteamInput {
+        cmd.env("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1");
+    }
+    if cfg.pad_filter_type == PadFilterType::OnlySteamInput {
+        cmd.env(
+            "SDL_GAMECONTROLLER_IGNORE_DEVICES",
+            SDL_GAMECONTROLLER_IGNORE_DEVICES,
+        );
+    }
+
+
+    if h.use_goldberg {
+        cmd.env("GseAppPath", PATH_PARTY.join("goldberg_data"));
+        cmd.env("GseSavePath", path_prof.join("steam"));
+        cmd.env("SteamAppUser", inst.profname.clone());
+        cmd.env("SteamUser", inst.profname.clone());
+        cmd.env("SteamClientLaunch", "1");
+        cmd.env("SteamEnv", "1");
+        if let Some(appid) = h.steam_appid {
+            cmd.env("SteamAppId", &appid.to_string());
+            cmd.env("SteamGameId", &appid.to_string());
+            cmd.env("SteamOverlayGameId", &appid.to_string());
         }
 
-        if !gamedir.join(exec).exists() {
-            anyhow::bail!("Executable not found: {}", gamedir.join(exec).display());
-        }
+        let sdk32_link = std::fs::read_link(PATH_STEAM.join("sdk32"))
+            .context("Failed to read sdk32 link")?;
+        let sdk64_link = std::fs::read_link(PATH_STEAM.join("sdk64"))
+            .context("Failed to read sdk64 link")?;
 
-        let path_exec = gamedir.join(exec);
-        let cwd = path_exec.parent().context("Getting cwd for program")?;
+        bind_paths.push((PATH_RES.join("goldberg/linux32"), sdk32_link));
 
-        let path_prof = PATH_PARTY.join("profiles").join(&inst.profname);
-        let path_pfx = PATH_PARTY
-            .join("prefixes")
-            .join(match cfg.proton_separate_pfxs {
-                true => (inst.id.0 + 1).to_string(),
-                false => "1".to_string(),
-            });
+        bind_paths.push((PATH_RES.join("goldberg/linux64"), sdk64_link));
 
-        cmd.current_dir(cwd);
-
-        cmd.env("SDL_JOYSTICK_HIDAPI", "0");
-        cmd.env("ENABLE_GAMESCOPE_WSI", "0");
-        if h.sdl2_override != SDL2Override::No {
-            let path_sdl = match h.sdl2_override {
-                SDL2Override::Srt => {
-                    PATH_STEAM.join("bin32/steam-runtime/usr/lib/i386-linux-gnu/libSDL2-2.0.so.0")
-                }
-                SDL2Override::Sys => PathBuf::from("/usr/lib/libSDL2.so"),
-                _ => PathBuf::new(),
-            };
-            cmd.env("SDL_DYNAMIC_API", path_sdl);
-        }
         if win {
-            let protonpath = match cfg.proton_version.is_empty() {
-                true => "GE-Proton",
-                false => &cfg.proton_version,
-            };
+            cmd.env("UMU_USE_STEAM", "1");
+            bind_paths.push((
+                PATH_RES.join("goldberg/win"),
+                path_pfx.join("drive_c/Program Files (x86)/Steam"),
+            ));
+        }
+    }
 
-            cmd.env("WINEPREFIX", &path_pfx);
-            cmd.env("PROTON_VERB", "run");
-            cmd.env("PROTONPATH", protonpath);
-            cmd.env("PROTON_DISABLE_HIDRAW", "1");
-            if cfg.proton_wow64 {
-                cmd.env("PROTON_USE_WOW64", "1");
+    if win {
+        cmd.arg(&*BIN_UMU_RUN);
+    } else {
+        match runtime {
+            "scout" => {
+                cmd.arg(PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime/steam-runtime/run.sh"));
             }
-        }
-        if cfg.pad_filter_type != PadFilterType::NoSteamInput {
-            cmd.env("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1");
-        }
-        if cfg.pad_filter_type == PadFilterType::OnlySteamInput {
-            cmd.env(
-                "SDL_GAMECONTROLLER_IGNORE_DEVICES",
-                SDL_GAMECONTROLLER_IGNORE_DEVICES,
-            );
-        }
-
-        // Gamescope args
-        if h.use_mangohud {
-            cmd.arg("--mangoapp");
-        }
-
-        
-        cmd.args(["-r", &launch_data.refresh_rate.to_string()]);
-
-
-
-        if h.use_goldberg {
-            cmd.env("GseAppPath", PATH_PARTY.join("goldberg_data"));
-            cmd.env("GseSavePath", path_prof.join("steam"));
-            cmd.env("SteamAppUser", inst.profname.clone());
-            cmd.env("SteamUser", inst.profname.clone());
-            cmd.env("SteamClientLaunch", "1");
-            cmd.env("SteamEnv", "1");
-            if let Some(appid) = h.steam_appid {
-                cmd.env("SteamAppId", &appid.to_string());
-                cmd.env("SteamGameId", &appid.to_string());
-                cmd.env("SteamOverlayGameId", &appid.to_string());
+            "soldier" => {
+                cmd.arg(
+                    PATH_STEAM.join(
+                        "steam/steamapps/common/SteamLinuxRuntime_soldier/_v2-entry-point",
+                    ),
+                );
+                cmd.arg("--");
             }
-
-            let sdk32_link = std::fs::read_link(PATH_STEAM.join("sdk32"))
-                .context("Failed to read sdk32 link")?;
-            let sdk64_link = std::fs::read_link(PATH_STEAM.join("sdk64"))
-                .context("Failed to read sdk64 link")?;
-
-            bind_paths.push((PATH_RES.join("goldberg/linux32"), sdk32_link));
-
-            bind_paths.push((PATH_RES.join("goldberg/linux64"), sdk64_link));
-
-            if win {
-                cmd.env("UMU_USE_STEAM", "1");
-                bind_paths.push((
-                    PATH_RES.join("goldberg/win"),
-                    path_pfx.join("drive_c/Program Files (x86)/Steam"),
-                ));
-            }
-        }
-
-        for subpath in &h.game_null_paths {
-            let game_subpath = gamedir.join(subpath);
-            if game_subpath.is_file() {
-                bind_paths.push(("/dev/null".into(), game_subpath));
-            } else if game_subpath.is_dir() {
-                bind_paths.push((PATH_PARTY.join("tmp/null"), game_subpath));
-            }
-        }
-
-        for split in h.gamescope_args.split(" ") {
-            if split.is_empty() {continue;}
-            cmd.arg(split);
-        }
-
-
-        cmd.arg("--");
-
-        let is_appimage = std::env::var("APPIMAGE").is_ok();
-        if is_appimage {
-            // Because we are faking temp directory, this makes the system use the real vulkan directory for games
-            // Used here because the env var is set durring bwrap and gamescope process starting so env cant be cleared at this stage.
-            
-            // Okay, so this should allow you to edit it, and use othe env args before and post gamescope instead of just before.
-            cmd.args(["env", "-u", "VK_DRIVER_FILES", "--"]);
-        }
-
-        // Runtime
-        if win {
-            cmd.arg(&*BIN_UMU_RUN);
-        } else {
-            match runtime {
-                "scout" => {
-                    cmd.arg(PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime/steam-runtime/run.sh"));
+            "sniper" => {
+                let sniper_path = PATH_STEAM
+                    .join("steam/steamapps/common/SteamLinuxRuntime_sniper/_v2-entry-point");
+                // old installations of sniper go in a folder named -arm64 even though it is x86_64?
+                let sniper_arm_path = PATH_STEAM.join(
+                    "steam/steamapps/common/SteamLinuxRuntime_sniper-arm64/_v2-entry-point",
+                );
+                if sniper_path.exists() {
+                    cmd.arg(sniper_path);
+                } else if sniper_arm_path.exists() {
+                    cmd.arg(sniper_arm_path);
                 }
-                "soldier" => {
-                    cmd.arg(
-                        PATH_STEAM.join(
-                            "steam/steamapps/common/SteamLinuxRuntime_soldier/_v2-entry-point",
-                        ),
+                cmd.arg("--");
+            }
+            "steamrt4" => {
+                cmd.arg(
+                    PATH_STEAM
+                        .join("steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point"),
+                );
+                cmd.arg("--");
+            }
+            _ => {}
+        };
+    }
+
+    Ok(())
+}
+
+fn prepare_game(inst: &mut Instance, bind_paths: &mut Vec<(PathBuf, PathBuf)>, cmd: &mut Command, gamedir: &PathBuf) -> anyhow::Result<()> {
+    let launch_data = inst.launch_data.as_mut().unwrap();
+    let h = &launch_data.handler;
+    
+    let exec = Path::new(&h.exec);
+    let win = h.win();
+
+    if !gamedir.join(exec).exists() {
+        anyhow::bail!("Executable not found: {}", gamedir.join(exec).display());
+    }
+
+    let path_exec = gamedir.join(exec);
+    let cwd = path_exec.parent().context("Getting cwd for program")?;
+
+    cmd.current_dir(cwd);
+
+    cmd.arg(&path_exec);
+
+    let arg_replacements: [(&str, String); 14] = [
+        ("$PROFILE",                inst.profname.clone()),
+        ("$WIDTH",                  launch_data.starting_position.w.to_string()),
+        ("$HEIGHT",                 launch_data.starting_position.h.to_string()),
+        ("$RESOLUTION",             format!(
+                                        "{}x{}", 
+                                        launch_data.starting_position.w,
+                                        launch_data.starting_position.h
+                                    )),
+
+        ("$INSTANCEINDEX",          (
+                                        launch_data.index.instance_idx +
+                                        launch_data.index.display_idx.total_instances_launched_before
+                                    ).to_string()),
+
+        ("$INSTANCECOUNT",          launch_data.index.display_idx.total_number_of_instances.to_string()),
+        ("$INSTANCEINDEXDISPLAY",   launch_data.index.instance_idx.to_string()),
+        ("$INSTANCECOUNTDISPLAY",   launch_data.index.display_instance_count.to_string()),
+        ("$DISPLAYINDEX",           launch_data.index.display_idx.display_idx.to_string()),
+        ("$DISPLAYCOUNT",           launch_data.index.display_idx.total_number_of_displays.to_string()),
+
+        ("$INSTANCEID",             inst.id.0.to_string()),
+        ("$GAMEDIR",                gamedir.os_fmt(win)),
+        ("$HANDLERDIR",             h.path_handler.os_fmt(win)),
+
+        ("$CUSTOM",                 inst.custom_launch_arg.to_string()),
+    ];
+
+    for arg in shell_words::split(&h.args).context("Splitting arguments in handler")? {
+        let processed_arg = arg_replacements.iter().fold(
+            arg, |cur_arg, (r_from, r_to)| {
+                cur_arg.replace(r_from, r_to)
+            }
+        );
+        cmd.arg(processed_arg);
+    }
+
+
+    if !h.env.is_empty() {
+        // TODO This needs fixed, bad split logic.
+        for env_var in shell_words::split(&h.env).context("Splittnig gamescope environ")? {
+            if let Some((key, value)) = env_var.split_once('=') {
+                if value == "__UNSET__" {
+                    cmd.env_remove(key);
+                } else {
+                    let value_modified = arg_replacements.iter().fold(
+                        value.to_string(), |cur_value, (r_from, r_to)| {
+                            cur_value.replace(r_from, r_to)
+                        }
                     );
-                    cmd.arg("--");
-                }
-                "sniper" => {
-                    let sniper_path = PATH_STEAM
-                        .join("steam/steamapps/common/SteamLinuxRuntime_sniper/_v2-entry-point");
-                    // old installations of sniper go in a folder named -arm64 even though it is x86_64?
-                    let sniper_arm_path = PATH_STEAM.join(
-                        "steam/steamapps/common/SteamLinuxRuntime_sniper-arm64/_v2-entry-point",
-                    );
-                    if sniper_path.exists() {
-                        cmd.arg(sniper_path);
-                    } else if sniper_arm_path.exists() {
-                        cmd.arg(sniper_arm_path);
-                    }
-                    cmd.arg("--");
-                }
-                "steamrt4" => {
-                    cmd.arg(
-                        PATH_STEAM
-                            .join("steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point"),
-                    );
-                    cmd.arg("--");
-                }
-                _ => {}
-            };
-        }
 
-        cmd.arg(&path_exec);
-
-        let arg_replacements: [(&str, String); 14] = [
-            ("$PROFILE",                inst.profname.clone()),
-            ("$WIDTH",                  launch_data.starting_position.w.to_string()),
-            ("$HEIGHT",                 launch_data.starting_position.h.to_string()),
-            ("$RESOLUTION",             format!(
-                                            "{}x{}", 
-                                            launch_data.starting_position.w,
-                                            launch_data.starting_position.h
-                                        )),
-
-            ("$INSTANCEINDEX",          (
-                                            launch_data.index.instance_idx +
-                                            launch_data.index.display_idx.total_instances_launched_before
-                                        ).to_string()),
-
-            ("$INSTANCECOUNT",          launch_data.index.display_idx.total_number_of_instances.to_string()),
-            ("$INSTANCEINDEXDISPLAY",   launch_data.index.instance_idx.to_string()),
-            ("$INSTANCECOUNTDISPLAY",   launch_data.index.display_instance_count.to_string()),
-            ("$DISPLAYINDEX",           launch_data.index.display_idx.display_idx.to_string()),
-            ("$DISPLAYCOUNT",           launch_data.index.display_idx.total_number_of_displays.to_string()),
-
-            ("$INSTANCEID",             inst.id.0.to_string()),
-            ("$GAMEDIR",                gamedir.os_fmt(win)),
-            ("$HANDLERDIR",             h.path_handler.os_fmt(win)),
-
-            ("$CUSTOM",                 inst.custom_launch_arg.to_string()),
-        ];
-
-        for arg in shell_words::split(&h.args).context("Splitting arguments in handler")? {
-            let processed_arg = arg_replacements.iter().fold(
-                arg, |cur_arg, (r_from, r_to)| {
-                    cur_arg.replace(r_from, r_to)
-                }
-            );
-            cmd.arg(processed_arg);
-        }
-
-
-        if !h.env.is_empty() {
-            // TODO This needs fixed, bad split logic.
-            for env_var in shell_words::split(&h.env).context("Splittnig gamescope environ")? {
-                if let Some((key, value)) = env_var.split_once('=') {
-                    if value == "__UNSET__" {
-                        cmd.env_remove(key);
-                    } else {
-                        let value_modified = arg_replacements.iter().fold(
-                            value.to_string(), |cur_value, (r_from, r_to)| {
-                                cur_value.replace(r_from, r_to)
-                            }
-                        );
-
-                        cmd.env(key, value_modified);
-                    }
+                    cmd.env(key, value_modified);
                 }
             }
         }
     }
 
-    // cmd.args(["--"]);
+    for subpath in &h.game_null_paths {
+        let game_subpath = gamedir.join(subpath);
+        if game_subpath.is_file() {
+            bind_paths.push(("/dev/null".into(), game_subpath));
+        } else if game_subpath.is_dir() {
+            bind_paths.push((PATH_PARTY.join("tmp/null"), game_subpath));
+        }
+    }
 
-    // cmd.args(["konsole"]);
+    Ok(())
+}
 
-    println!("Spawning game command: {:?}", command_to_bash(&cmd, true));
+fn generate_mounts(inst: &mut Instance, gamedir: &PathBuf, bind_paths: Vec<(PathBuf, PathBuf)>, used_dev_paths: Vec<PathBuf>) -> anyhow::Result<Vec<MountType>> {
+    let launch_data = inst.launch_data.as_mut().unwrap();
+    let h = &launch_data.handler;
 
     let mut mounts = vec![];
 
@@ -393,6 +418,47 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         });
     }
 
+    Ok(mounts)
+}
+
+pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()> {
+    // Temp lock on launch data to get our required info, and setup our directories for this run.
+    let gamedir = {
+        let Some(ref mut launch_data) = inst.launch_data else {
+            return Ok(());
+        };
+        
+        create_profile_gamesave(&inst.profname, &launch_data.handler).context("Creating game profile")?;
+
+        PathBuf::from(launch_data.handler.get_game_rootpath().context("Getting game root path")?)
+    };
+
+    let mut bind_paths = vec![];
+
+    let used_dev_paths = prepare_devices(inst);
+
+    let (mut cmd, gamescope_ready) = prepare_gamescope(inst)?;
+
+    prepare_game_wrappers(inst, &mut bind_paths, &mut cmd)?;
+
+    prepare_game(inst, &mut bind_paths, &mut cmd, &gamedir)?;
+
+    // Hardcoded overrides that are useful, may change, but left out here as they are not related to a single thing.
+    cmd.env("SDL_JOYSTICK_HIDAPI", "0");
+    cmd.env("ENABLE_GAMESCOPE_WSI", "0");
+
+    if std::env::var("APPIMAGE").is_ok() {
+        // Because we are faking temp directory, this makes the system use the real vulkan directory for games
+        // Used here because the env var is set durring bwrap and gamescope process starting so env cant be cleared at this stage.
+        
+        // Okay, so this should allow you to edit it, and use othe env args before and post gamescope instead of just before.
+        cmd.args(["env", "-u", "VK_DRIVER_FILES", "--"]);
+    }
+
+    println!("Spawning game command: {:?}", command_to_bash(&cmd, true));
+
+    let mounts = generate_mounts(inst, &gamedir, bind_paths, used_dev_paths)?;    
+
     let child_rmt = RemoteNamespace::new(NamespaceSetup {
         cmd,
 
@@ -402,35 +468,8 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
     })
     .context("Creating child namespace")?;
 
-    for dev in &mut inst.devices {
-        let input_events_clone = launch_data.input_events.clone();
-        let ctx = launch_data.ctx.clone();
-        let viewport_id = launch_data.viewport_id.clone();
-
-        dev.set_dev_change_callback(
-            &mut input_state,
-            Some(Box::new(move |dev_path, is_addition| {
-                println!(
-                    "Dev changed on held device: {:#?} - {:#?}",
-                    dev_path, is_addition
-                );
-                if let Some(path) = dev_path
-                    .file_name()
-                    .and_then(|fname| fname.to_str())
-                    .map(|fname| String::from(fname))
-                {
-                    input_events_clone.lock().unwrap().push(if is_addition {
-                        InstanceInputEvt::AddDev(path)
-                    } else {
-                        InstanceInputEvt::RemoveDev(path)
-                    });
-                    ctx.request_repaint_after_for(Duration::from_nanos(1), viewport_id);
-                };
-            })),
-        );
-    }
-
-    launch_data.gamescope_proc = Some((child_rmt, ready_read, now + Duration::from_secs(10)));
+    
+    inst.launch_data.as_mut().unwrap().gamescope_proc = Some((child_rmt, gamescope_ready, now + Duration::from_secs(10)));
 
     Ok(())
 }

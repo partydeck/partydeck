@@ -5,7 +5,7 @@ use crate::app::screens::{NavTab, Route};
 use crate::app::state::{AppState, Mode};
 use crate::app::toasts::Severity;
 use crate::handler::{Handler, import_pd2};
-use crate::input::DeviceType;
+use crate::input::device::DeviceType;
 use crate::util::{open_dir, string_clip_len};
 
 pub fn top_panel(state: &mut AppState, tab: Option<NavTab>, ui: &mut Ui) {

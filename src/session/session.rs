@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use eframe::egui::{self, Color32};
-use crate::input::InputStateInner;
+use crate::input::state::InputStateInner;
 use crate::profiles::next_temp_name;
 use crate::session::display::Display;
 use crate::util::next_instance_color;

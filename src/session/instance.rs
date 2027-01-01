@@ -12,7 +12,7 @@ use crate::audio_video::gamescope::{GamescopeWaylandState, InstanceStreamView};
 use crate::audio_video::egui_helper::EguiHelperSender;
 use crate::audio_video::pipewire::PipewireInstance;
 use crate::handler::Handler;
-use crate::input::{DeviceRefrence, InputStateInner};
+use crate::input::{device::DeviceRefrence, state::InputStateInner};
 use crate::session::launch::launch_game_data;
 use crate::layout::{WindowPosition};
 use crate::session::session::dnd_drag_source;

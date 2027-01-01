@@ -8,7 +8,7 @@ use crate::audio_video::egl::EglApi;
 use crate::audio_video::egui_helper::EguiHelperSender;
 use crate::audio_video::pipewire::PipewireInstance;
 use crate::handler::Handler;
-use crate::input::InputStateInner;
+use crate::input::state::InputStateInner;
 use crate::layout::{Layout, WindowPosition};
 use crate::session::instance::{Instance, InstanceAction, InstanceLaunchIndex};
 use std::time::Instant;

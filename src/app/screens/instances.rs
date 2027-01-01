@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use crate::app::config::save_cfg;
 use crate::app::screens::{Panels, Route, Screen};
 use crate::app::state::AppState;
-use crate::input::{DeviceRefrence, DeviceType};
+use crate::input::device::{DeviceRefrence, DeviceType};
 use crate::layout::LayoutKind;
 use crate::profiles::{next_temp_name, scan_profiles};
 use crate::session::{instance::{InstanceAction, InstanceId}, display::{Display, MonitorSelection, MonitorSize, MonitorSizeOptions}};

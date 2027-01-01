@@ -67,14 +67,14 @@ fn compute_device_hash_dev(dev: &Device) -> DeviceHash {
     )
 }
 
-pub struct DeviceRefrence {
+pub struct DeviceReference {
     pub device_id: DeviceID,
     pub user_id: UserID,
 
     is_alive: bool,
 }
 
-impl DeviceRefrence {
+impl DeviceReference {
     pub fn new(state: &mut InputStateInner, dev_path: PathBuf) -> anyhow::Result<Self> {
         let out = Self::new_nofix(state, dev_path);
         state.fix_users();
@@ -191,14 +191,14 @@ impl DeviceRefrence {
     }
 }
 
-impl Drop for DeviceRefrence {
+impl Drop for DeviceReference {
     fn drop(&mut self) {
         // TODO figure out a better way to do this while not causing a locking issue.
         // Maybe keep a copy of the ARC so we *can* drop properly, and log this before we maybe hang due to lock contention?
         // Maybe check if the lock is held, and if so, panic instead of hanging?
         if self.is_alive {
             eprintln!(
-                "Attempt to drop DeviceRefrence before calling pre_drop! May be caused by shutdown."
+                "Attempt to drop DeviceReference before calling pre_drop! May be caused by shutdown."
             );
         }
     }

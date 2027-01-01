@@ -341,7 +341,7 @@ fn prepare_game(inst: &mut Instance, bind_paths: &mut Vec<(PathBuf, PathBuf)>, c
 
     if !h.env.is_empty() {
         // TODO This needs fixed, bad split logic.
-        for env_var in shell_words::split(&h.env).context("Splittnig gamescope environ")? {
+        for env_var in shell_words::split(&h.env).context("Splitting gamescope environ")? {
             if let Some((key, value)) = env_var.split_once('=') {
                 if value == "__UNSET__" {
                     cmd.env_remove(key);
@@ -438,7 +438,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
     let used_dev_paths = prepare_devices(inst);
 
-    let (mut cmd, gamescope_ready, _dropable_gamescope_ready_writer) = prepare_gamescope(inst)?;
+    let (mut cmd, gamescope_ready, _droppable_gamescope_ready_writer) = prepare_gamescope(inst)?;
 
     // Hardcoded overrides that are useful, may change, but left out here as they are not related to a single thing.
     cmd.env("SDL_JOYSTICK_HIDAPI", "0");
@@ -446,7 +446,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
     if std::env::var("APPIMAGE").is_ok() {
         // Because we are faking temp directory, this makes the system use the real vulkan directory for games
-        // Used here because the env var is set durring bwrap and gamescope process starting so env cant be cleared at this stage.
+        // Used here because the env var is set during bwrap and gamescope process starting so env cant be cleared at this stage.
         
         // Okay, so this should allow you to edit it, and use othe env args before and post gamescope instead of just before.
         cmd.args(["env", "-u", "VK_DRIVER_FILES", "--"]);
@@ -474,7 +474,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
     inst.launch_data.as_mut().unwrap().gamescope_proc = Some((child_rmt, gamescope_ready, now + Duration::from_secs(10)));
 
 
-    drop(_dropable_gamescope_ready_writer);
+    drop(_droppable_gamescope_ready_writer);
 
     Ok(())
 }

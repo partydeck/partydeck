@@ -24,7 +24,7 @@ pub struct DisplayLaunchIndex {
 
 pub struct DisplayLaunched {
     pub egl: Arc<EglApi>,
-    pub pw_refrence: PipewireInstance,
+    pub pw_reference: PipewireInstance,
     pub egui_helper_cmd: EguiHelperSender,
     pub ctx: egui::Context,
     pub viewport_id: egui::ViewportId,
@@ -63,7 +63,7 @@ impl Default for MonitorSize {
     }
 }
 
-pub struct Display {
+pub struct SessionDisplay {
     pub monitor_type: MonitorSelection,
     pub monitor_size: MonitorSizeOptions,
     pub monitor_refresh_rate: u32,
@@ -72,7 +72,7 @@ pub struct Display {
 
     pub launch_data: Option<DisplayLaunched>, // If this is not none, will run all of the container_ui
 }
-impl Default for Display {
+impl Default for SessionDisplay {
     fn default() -> Self {
         Self { 
             monitor_type: Default::default(), 
@@ -85,7 +85,7 @@ impl Default for Display {
     }
 }
 
-impl Display {
+impl SessionDisplay {
     pub fn get_edit_monitor_size(&self, monitors: &Vec<MonitorHandle>) -> MonitorSize {
         match &self.monitor_size {
             MonitorSizeOptions::Monitor | MonitorSizeOptions::Dynamic => {
@@ -161,7 +161,7 @@ impl Display {
     ) {
         let new_launch_data = DisplayLaunched {
             egl: egl,
-            pw_refrence: pw.clone(),
+            pw_reference: pw.clone(),
             egui_helper_cmd: egui_helper_cmd.clone(),
             ctx: ui.ctx().clone(),
             viewport_id,

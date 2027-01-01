@@ -17,7 +17,7 @@ use crate::input;
 use crate::session::{display::MonitorSelection, session::Session};
 
 #[cfg(feature = "remote")]
-use crate::remote::encoder_fronend;
+use crate::remote::encoder_frontend;
 #[cfg(feature = "remote")]
 use crate::remote::websocket;
 
@@ -123,7 +123,7 @@ impl AppState {
         let input_state = input::state::InputState::new(toasts.clone()).unwrap();
 
         #[cfg(feature = "remote")]
-        let encoder = encoder_fronend::EncoderRegistry::new(&pipewire.as_ref().unwrap().video);
+        let encoder = encoder_frontend::EncoderRegistry::new(&pipewire.as_ref().unwrap().video);
         #[cfg(feature = "remote")]
         let remote_con = websocket::RemoteConnection::new(
             Arc::new(Mutex::new(encoder)),

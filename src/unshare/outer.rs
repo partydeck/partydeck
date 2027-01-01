@@ -67,7 +67,7 @@ impl RemoteNamespace {
                 let namespace_child_pidfd = PidFD::open(namespace_child.as_raw() as u32)?;
                 let mut remote_socket = RpcSocket::new(sockets.0);
 
-                let message_reponse = remote_socket.recv_message_with_fds().context("Waiting on unshare child process stats")?;
+                let message_response = remote_socket.recv_message_with_fds().context("Waiting on unshare child process stats")?;
 
                 if let (
                     RpcMessage::Started {
@@ -78,7 +78,7 @@ impl RemoteNamespace {
                         namespace_user_file,
                     },
                     fds,
-                ) = message_reponse
+                ) = message_response
                 {
                     let namespace_user_file: File =
                         fds[namespace_user_file].try_clone().unwrap().into();
@@ -102,7 +102,7 @@ impl RemoteNamespace {
                     // signal::kill(namespace_child, signal::Signal::SIGKILL).context("Failed to kill namespace child")?;
                     bail!(
                         "Unknown response setting up namespace: {:?}",
-                        message_reponse
+                        message_response
                     );
                 }
             }

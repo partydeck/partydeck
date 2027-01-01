@@ -239,7 +239,7 @@ impl PipewireVideo {
     pub fn new(
         egl: &Arc<EglApi>,
         target: PipewireID,
-        pw_video_refrence: PipewireInstanceVideo,
+        pw_video_reference: PipewireInstanceVideo,
         egui_helper_cmd: EguiHelperSender,
         viewport: egui::ViewportId,
     ) -> Result<Self, Error> {
@@ -251,7 +251,7 @@ impl PipewireVideo {
         Ok(PipewireVideo {
             renderer,
             pw_video_listener: PipewireVideoListener::new(
-                pw_video_refrence,
+                pw_video_reference,
                 target,
                 Box::new(move || {
                     let _ = egui_helper_cmd_clone.send(EguiHelperCommand::RequestRedraw(viewport));

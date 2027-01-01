@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use eframe::egui::{self, Color32};
 use crate::input::state::InputStateInner;
 use crate::profiles::next_temp_name;
-use crate::session::display::Display;
+use crate::session::display::SessionDisplay;
 use crate::util::next_instance_color;
 
 
@@ -10,7 +10,7 @@ use crate::session::instance::{Instance, InstanceId};
 
 
 pub struct Session {
-    pub displays: Vec<Display>,
+    pub displays: Vec<SessionDisplay>,
     pub selected: usize,
     next_instance_id: u64,
 }
@@ -18,7 +18,7 @@ pub struct Session {
 impl Default for Session {
     fn default() -> Self {
         Self {
-            displays: vec![Display::default()],
+            displays: vec![SessionDisplay::default()],
             selected: 0,
             next_instance_id: 0,
         }
@@ -40,11 +40,11 @@ impl Session {
         self.all_instances_mut().find(|instance| instance.id == id)
     }
 
-    pub fn selected_display(&mut self) -> &mut Display {
+    pub fn selected_display(&mut self) -> &mut SessionDisplay {
         &mut self.displays[self.selected]
     }
 
-    pub fn selected_display_mut(&mut self) -> &mut Display {
+    pub fn selected_display_mut(&mut self) -> &mut SessionDisplay {
         &mut self.displays[self.selected]
     }
 

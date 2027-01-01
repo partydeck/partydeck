@@ -39,7 +39,7 @@ use crate::{
     app::toasts,
     remote::{
         connection::{BindableVirtualDevice, handle_remote_message},
-        encoder_fronend::{EncoderReference, EncoderRegistry},
+        encoder_frontend::{EncoderReference, EncoderRegistry},
         websocket::RemoteConnectionInner,
     },
     session::instance::InstanceInputEvt,
@@ -136,7 +136,7 @@ async fn create_h264_video_track<P: PeerConnection + ?Sized>(
         .add_track(track.clone() as Arc<dyn TrackLocal>)
         .await
         .context(
-            "Adding track - If you get this while on firefox, please enable h264 extentions!",
+            "Adding track - If you get this while on firefox, please enable h264 extensions!",
         )?;
     println!("Added track!");
 
@@ -512,7 +512,7 @@ impl RemoteClient {
                     .with_context(|| format!("Executing requested command: {msg_str}"))?;
 
                     if let Some(resp) = resp_opt {
-                        dc.send_text(&resp).await.context("Sening response")?;
+                        dc.send_text(&resp).await.context("Sending response")?;
                     }
                 }
                 None | Some(DataChannelEvent::OnClose) => {

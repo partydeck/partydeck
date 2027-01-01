@@ -360,14 +360,14 @@ impl InstanceStreamView {
     pub fn new(
         egl: &Arc<EglApi>,
         wayland_state: GamescopeWaylandState,
-        pw_vide_refrence: PipewireInstanceVideo,
+        pw_video_reference: PipewireInstanceVideo,
         egui_helper_cmd: EguiHelperSender,
         viewport: egui::ViewportId,
     ) -> Result<Self, String> {
         let Some(pipewire_node) = wayland_state.pipewire_node else {
             return Err("Failed to get pw node".to_owned());
         };
-        let video = PipewireVideo::new(egl, pipewire_node, pw_vide_refrence, egui_helper_cmd, viewport)
+        let video = PipewireVideo::new(egl, pipewire_node, pw_video_reference, egui_helper_cmd, viewport)
             .map_err(|e| format!("Failed to create video: {e}"))?;
 
         Ok(Self {

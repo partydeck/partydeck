@@ -143,7 +143,7 @@ fn main() {
             });
         } else {
             build_println!(
-                "Build skipping copying file {} due to it being inaccessable or not downloaded.",
+                "Build skipping copying file {} due to it being inaccessible or not downloaded.",
                 from.display()
             );
         }
@@ -244,7 +244,7 @@ fn build_gamescope(deps_dir: &Path, target_dir: &PathBuf) {
             });
         } else {
             build_println!(
-                "Build skipping copying file {} due to it being inaccessable or compile error.",
+                "Build skipping copying file {} due to it being inaccessible or compile error.",
                 from.display()
             );
         }

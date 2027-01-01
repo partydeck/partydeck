@@ -157,9 +157,9 @@ impl Screen for SessionScreen {
             && let Ok(streams) = pw.audio.audio_streams.read()
             && let Ok(sinks) = pw.audio.audio_sinks.read()
         {
-            let mut sinks_by_discription = HashMap::new();
+            let mut sinks_by_description = HashMap::new();
             for sink in sinks.values() {
-                sinks_by_discription.insert(sink.description.clone(), sink.id);
+                sinks_by_description.insert(sink.description.clone(), sink.id);
             }
 
             'stream_break: for stream in streams.values() {
@@ -179,7 +179,7 @@ impl Screen for SessionScreen {
                             let target_route = inst
                                 .audio_device
                                 .as_ref()
-                                .and_then(|dev| sinks_by_discription.get(dev).cloned());
+                                .and_then(|dev| sinks_by_description.get(dev).cloned());
                             if target_route != None
                                 && target_route != stream.routed_to.map(|route| route.0)
                             {

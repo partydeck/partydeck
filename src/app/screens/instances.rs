@@ -5,10 +5,10 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use crate::app::config::save_cfg;
 use crate::app::screens::{Panels, Route, Screen};
 use crate::app::state::AppState;
-use crate::input::device::{DeviceRefrence, DeviceType};
+use crate::input::device::{DeviceReference, DeviceType};
 use crate::layout::LayoutKind;
 use crate::profiles::{next_temp_name, scan_profiles};
-use crate::session::{instance::{InstanceAction, InstanceId}, display::{Display, MonitorSelection, MonitorSize, MonitorSizeOptions}};
+use crate::session::{instance::{InstanceAction, InstanceId}, display::{SessionDisplay, MonitorSelection, MonitorSize, MonitorSizeOptions}};
 
 #[cfg(feature = "remote")]
 use crate::remote::websocket::WebsocketConnectionStatus;
@@ -149,7 +149,7 @@ impl Screen for InstancesScreen {
                     if ui.button(label).clicked() {
                         if is_last {
                             if can_create_display {
-                                state.session.displays.push(Display::default());
+                                state.session.displays.push(SessionDisplay::default());
                                 state.session.selected += 1;
                             }
                         } else {
@@ -237,7 +237,7 @@ impl InstancesScreen {
             );
             content_ui.shrink_clip_rect(content_rect);
 
-            let display: &mut Display = state.session.selected_display();
+            let display: &mut SessionDisplay = state.session.selected_display();
             if display.is_empty() {
                 let mut remove_display = false;
                 content_ui.vertical_centered(|ui| {
@@ -552,7 +552,7 @@ impl InstancesScreen {
             }
 
 
-            let orphaned_devices = instance.devices.iter().filter(|my_dev| !input_state.devices.values().any(|dev| {dev.device_id == Some(my_dev.device_id)})).collect::<Vec<&DeviceRefrence>>();
+            let orphaned_devices = instance.devices.iter().filter(|my_dev| !input_state.devices.values().any(|dev| {dev.device_id == Some(my_dev.device_id)})).collect::<Vec<&DeviceReference>>();
             if orphaned_devices.len() > 0 {ui.separator();}
 
             for orphaned_device in orphaned_devices {
@@ -575,7 +575,7 @@ impl InstancesScreen {
 
             if let Some(device_data) = device_add_remove {
                 if device_data.0 { // Add
-                    if let Ok(new_dev) = DeviceRefrence::new(&mut input_state, device_data.2) {
+                    if let Ok(new_dev) = DeviceReference::new(&mut input_state, device_data.2) {
                         instance.devices.push(new_dev)
                     }
                 } else { // Remove

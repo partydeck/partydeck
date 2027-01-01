@@ -147,7 +147,7 @@ impl<'a> PipewireInnerVideoProcess<'a> {
                             std::mem::drop(stream_loc); // Needed to inform the compiler that we can free our ref to streams_map
 
                             if listen_hashmap_lock.remove(&pw_id).is_none() {
-                                eprintln!("No stream to disconenct listener ({pw_id})");
+                                eprintln!("No stream to disconnect listener ({pw_id})");
                                 return;
                             }
 
@@ -155,7 +155,7 @@ impl<'a> PipewireInnerVideoProcess<'a> {
                             // Probably should just aquire a writer on main thread to write this, because we cant do true error handling here.
 
                             let Some(stream_removed) = streams_map.remove(&pw_id) else {
-                                eprintln!("No stream to disconenct ({pw_id})");
+                                eprintln!("No stream to disconnect ({pw_id})");
                                 return;
                             };
 

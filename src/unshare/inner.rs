@@ -133,7 +133,7 @@ fn mount_old_in_new_namespace() -> anyhow::Result<()> {
 
 fn enter_new_namespace(
     setup: &NamespaceSetup,
-    mounts_drop: &mut Vec<UnmountRefrence>,
+    mounts_drop: &mut Vec<UnmountReference>,
 ) -> anyhow::Result<()> {
     let old_uid = nix::unistd::getuid();
     let old_gid = nix::unistd::getgid();

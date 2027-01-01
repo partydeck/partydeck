@@ -353,34 +353,34 @@ pub enum MountType {
     },
 }
 
-pub enum UnmountRefrence {
+pub enum UnmountReference {
     Unmount { target: PathBuf },
     Unlink { target: PathBuf },
     KillProcess { target: AutoDieChild },
 }
-impl Drop for UnmountRefrence {
+impl Drop for UnmountReference {
     fn drop(&mut self) {
         match self {
-            UnmountRefrence::Unmount { target } => {
+            UnmountReference::Unmount { target } => {
                 if target.exists() {
                     let _ = umount2(target, MntFlags::MNT_DETACH | MntFlags::MNT_FORCE);
                 }
             }
-            UnmountRefrence::Unlink { target } => {
+            UnmountReference::Unlink { target } => {
                 let _ = unlink(target); // I really dont care, this can fail, doesnt affect much.
             }
-            UnmountRefrence::KillProcess { target: _ } => {}
+            UnmountReference::KillProcess { target: _ } => {}
         }
         // todo!()
     }
 }
 
 impl MountType {
-    pub fn execute(&self) -> anyhow::Result<Vec<UnmountRefrence>> {
+    pub fn execute(&self) -> anyhow::Result<Vec<UnmountReference>> {
         self.inner_execute()
             .with_context(|| format!("While processing mount: {:?}", self))
     }
-    fn inner_execute(&self) -> anyhow::Result<Vec<UnmountRefrence>> {
+    fn inner_execute(&self) -> anyhow::Result<Vec<UnmountReference>> {
         let mut response_mount = vec![];
         match self {
             MountType::Overlay {
@@ -483,7 +483,7 @@ impl MountType {
                     work_temp_dir_safe.canonicalize().with_context(||format!("Failed to canonicalize work dir: {:?}", work_temp_dir_safe))?.to_string_lossy(),
                 );
 
-                // Mount works, but only if we dont have circular refrence.
+                // Mount works, but only if we dont have circular reference.
 
                 if let Err(mnt_err) = mount(
                     NONE_STR,
@@ -509,7 +509,7 @@ impl MountType {
                         anyhow::bail!("Fuse overlayfs failed, unknown why. Opts: {}", opts);
                     }
                 }
-                response_mount.push(UnmountRefrence::Unmount {
+                response_mount.push(UnmountReference::Unmount {
                     target: overlay_intermediate_dir.clone(),
                 });
 
@@ -542,7 +542,7 @@ impl MountType {
                     None::<&OsStr>,
                 )
                 .context(format!("Failed to bind mount device {:?}", target))?;
-                response_mount.push(UnmountRefrence::Unmount {
+                response_mount.push(UnmountReference::Unmount {
                     target: target.clone(),
                 });
             }

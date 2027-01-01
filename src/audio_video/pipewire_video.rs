@@ -51,6 +51,13 @@ impl PipewireInstanceVideo {
             registry,
         )
     }
+
+    pub fn connect(&self, unique_id: u64, node: PipewireID, cb: impl FnMut() + Send + Sync + 'static) {
+        let _ = self.channel.send(PipewireCommandVideo::ConnectVid(unique_id, node, Box::new(cb)));
+    }
+    pub fn disconnect(&self, unique_id: u64, node: PipewireID) {
+        let _ = self.channel.send(PipewireCommandVideo::DisconnectVideo(unique_id, node));
+    }
 }
 
 
@@ -172,23 +179,23 @@ impl<'a> PipewireInnerVideoProcess<'a> {
 }
 
 
-static LISTENER_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+static PW_VIDEO_LISTENER_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 
-pub struct PipewireListener {
-    ch: pw::channel::Sender<PipewireCommandVideo>,
+pub struct PipewireVideoListener {
+    inst: PipewireInstanceVideo,
     listen_id: u64,
     pw_id: u32,
 }
 
-impl PipewireListener {
-    pub fn new(ch: pw::channel::Sender<PipewireCommandVideo>, pw_id: PipewireID, cb: PwCBtype) -> Self {
-        let listen_id = LISTENER_ID_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+impl PipewireVideoListener {
+    pub fn new(inst: PipewireInstanceVideo, pw_id: PipewireID, cb: impl FnMut() + Send + Sync + 'static) -> Self {
+        let listen_id = PW_VIDEO_LISTENER_ID_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
-        let _ = ch.send(PipewireCommandVideo::ConnectVid(listen_id, pw_id, cb));
+        inst.connect(listen_id, pw_id, cb);
 
         Self {
-            ch,
+            inst,
             listen_id,
             pw_id,
         }
@@ -196,18 +203,19 @@ impl PipewireListener {
     pub fn pw_id(&self) -> u32 {
         self.pw_id
     }
+    pub fn stream(&self) -> Option<Arc<RwLock<PipewireVideoStream>>> { // TODO shouldnt unwrap.
+        Some(self.inst.video_streams.read().ok()?.get(&self.pw_id)?.clone())
+    }
 }
-impl Drop for PipewireListener {
+impl Drop for PipewireVideoListener {
     fn drop(&mut self) {
-        let _ = self
-            .ch
-            .send(PipewireCommandVideo::DisconnectVideo(self.listen_id, self.pw_id));
+        self.inst.disconnect(self.listen_id, self.pw_id);
     }
 }
 
 
 /// One imported DMA-BUF frame, as delivered by the process callback.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct DmaBufFrame {
     pub seq: u64,
     pub fd: i64,
@@ -215,6 +223,11 @@ pub struct DmaBufFrame {
     pub height: u32,
     pub offset: u32,
     pub stride: i32,
+}
+impl Drop for DmaBufFrame {
+    fn drop(&mut self) {
+        unsafe {nix::libc::close(self.fd as i32)};
+    }
 }
 
 pub struct PipewireVideoStream {
@@ -354,10 +367,16 @@ impl PipewireVideoStream {
                     return;
                 }
 
+                // TODO this fd is "dropped" at the end here. This is unsafe, we should dup it.
+                // But I have not decided if I really want to do that yet.
+                // IF WE DUPE IT, WE HAVE TO make DMABUF close(fd) the fd when we drop, otherwise this leaks fd ids.
+                let fd = unsafe {nix::libc::dup(fd as i32) as i64};
+
+
                 let mut write_pw_stream = stream_metadata.write().unwrap();
 
                 let size = write_pw_stream.spa_format_latest.size();
-                let seq = write_pw_stream.latest_frame.map_or(0, |frame| frame.seq) + 1;
+                let seq = write_pw_stream.latest_frame.as_ref().map_or(0, |frame| frame.seq) + 1;
                 write_pw_stream.latest_frame = Some(DmaBufFrame {
                     seq,
                     fd,

@@ -183,9 +183,7 @@ impl Screen for SessionScreen {
                             if target_route != None
                                 && target_route != stream.routed_to.map(|route| route.0)
                             {
-                                let _ = pw
-                                    .audio.channel
-                                    .send(PipewireCommandAudio::MoveAudio(stream.id, target_route));
+                                pw.audio.move_channel(stream.id, target_route);
                             }
                             continue 'stream_break;
                         }

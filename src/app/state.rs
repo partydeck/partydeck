@@ -12,13 +12,12 @@ use super::toasts::Toasts;
 use crate::audio_video::egl::EglApi;
 use crate::audio_video::egui_helper::EguiHelper;
 use crate::audio_video::pipewire::PipewireInstance;
-use crate::audio_video::pipewire_audio::PipewireCommandAudio;
 use crate::handler::{Handler, scan_handlers};
 use crate::input;
 use crate::session::{display::MonitorSelection, session::Session};
 
 #[cfg(feature = "remote")]
-use crate::remote::encoder;
+use crate::remote::encoder_fronend;
 #[cfg(feature = "remote")]
 use crate::remote::websocket;
 
@@ -113,20 +112,18 @@ impl AppState {
 
         if let Some(pw) = &pipewire {
             // Without this, audio channel movement will take a while.
-            let _ = pw
-                .audio.channel
-                .send(PipewireCommandAudio::SetAudioCallback(Some(Box::new({
-                    let ctx = ctx.clone();
-                    move || {
-                        ctx.request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
-                    }
-                }))));
+            pw.audio.set_callback({
+                let ctx = ctx.clone();
+                move || {
+                    ctx.request_repaint_after_for(Duration::from_nanos(1), ViewportId::ROOT);
+                }
+            });
         }
 
         let input_state = input::InputState::new(toasts.clone()).unwrap();
 
         #[cfg(feature = "remote")]
-        let encoder = encoder::EncoderRegistry::new(pipewire.as_ref().unwrap());
+        let encoder = encoder_fronend::EncoderRegistry::new(&pipewire.as_ref().unwrap().video);
         #[cfg(feature = "remote")]
         let remote_con = websocket::RemoteConnection::new(
             Arc::new(Mutex::new(encoder)),

@@ -50,6 +50,16 @@ impl PipewireInstanceAudio {
             registry,
         )
     }
+
+    pub fn clear_callback(&self) {
+        let _ = self.channel.send(PipewireCommandAudio::SetAudioCallback(None));
+    }
+    pub fn set_callback(&self, cb: impl FnMut() + Send + Sync + 'static) {
+        let _ = self.channel.send(PipewireCommandAudio::SetAudioCallback(Some(Box::new(cb))));
+    }
+    pub fn move_channel(&self, source: PipewireID, sink: Option<PipewireID>) {
+        let _ = self.channel.send(PipewireCommandAudio::MoveAudio(source, sink));
+    }
 }
 
 

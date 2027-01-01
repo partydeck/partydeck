@@ -17,7 +17,7 @@ use tokio_tungstenite::{self, tungstenite};
 
 use crate::{
     app::toasts,
-    remote::{encoder::EncoderRegistry, rtc::RemoteClient},
+    remote::{encoder_fronend::EncoderRegistry, rtc::RemoteClient},
     session::session::Session,
 };
 

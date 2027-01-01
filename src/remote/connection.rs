@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     remote::{
-        encoder::{EncoderReference, EncoderRegistry, dmabuf_bgrx_to_jpeg}, rtc::RemoteClient,
+        encoder_fronend::{EncoderReference, EncoderRegistry, dmabuf_bgrx_to_jpeg}, rtc::RemoteClient,
     }, session::instance::InstanceInputEvt,
 };
 use bytes::{self, Bytes};
@@ -192,7 +192,7 @@ pub async fn handle_remote_message(
                             return None;
                         };
                         // recorded latest frame
-                        let Some(dmabuf_fd) = pw_frame_read.latest_frame else {
+                        let Some(dmabuf_fd) = &pw_frame_read.latest_frame else {
                             return None;
                         };
 
@@ -204,7 +204,7 @@ pub async fn handle_remote_message(
                                     None
                                 }
                             }),
-                            Some(dmabuf_fd),
+                            Some(dmabuf_fd.clone()),
                         ))
                     })
             }) else {

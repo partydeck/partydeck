@@ -39,7 +39,7 @@ use crate::{
     app::toasts,
     remote::{
         connection::{BindableVirtualDevice, handle_remote_message},
-        encoder::{EncoderReference, EncoderRegistry},
+        encoder_fronend::{EncoderReference, EncoderRegistry},
         websocket::RemoteConnectionInner,
     },
     session::instance::InstanceInputEvt,

@@ -3,20 +3,18 @@
 //! imported straight into an OpenGL texture via **EGL** - the pixels never
 //! touch the CPU.
 
-use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use eframe::glow;
 use eframe::glow::HasContext as _;
-use pipewire as pw;
 
 use super::egl::{EglApi, EglError, EglImage};
 
 use crate::audio_video::egui_helper::{EguiHelperCommand, EguiHelperSender};
 use crate::audio_video::pipewire::PipewireID;
-use crate::audio_video::pipewire_video::{DmaBufFrame, PipewireCommandVideo, PipewireInstanceVideo, PipewireListener, PipewireVideoStream};
+use crate::audio_video::pipewire_video::{DmaBufFrame, PipewireInstanceVideo, PipewireVideoListener};
 
 /// Errors that can occur while constructing a [`PipewireVideo`].
 #[derive(Debug)]
@@ -234,10 +232,7 @@ impl Drop for Renderer {
 
 pub struct PipewireVideo {
     renderer: Arc<Mutex<Renderer>>,
-    #[allow(unused)]
-    sender: pw::channel::Sender<PipewireCommandVideo>,
-    pub pw_refrence: PipewireListener,
-    streams: Arc<RwLock<HashMap<PipewireID, Arc<RwLock<PipewireVideoStream>>>>>,
+    pub pw_video_listener: PipewireVideoListener,
 }
 
 impl PipewireVideo {
@@ -255,15 +250,13 @@ impl PipewireVideo {
 
         Ok(PipewireVideo {
             renderer,
-            sender: pw_video_refrence.channel.clone(),
-            pw_refrence: PipewireListener::new(
-                pw_video_refrence.channel,
+            pw_video_listener: PipewireVideoListener::new(
+                pw_video_refrence,
                 target,
                 Box::new(move || {
                     let _ = egui_helper_cmd_clone.send(EguiHelperCommand::RequestRedraw(viewport));
                 }),
             ),
-            streams: pw_video_refrence.video_streams,
         })
     }
 
@@ -276,10 +269,8 @@ impl PipewireVideo {
         }
 
         let Some(pipewire_stream) = self
-            .streams
-            .read()
-            .ok()
-            .and_then(|streams_lock| streams_lock.get(&self.pw_refrence.pw_id()).cloned())
+            .pw_video_listener
+            .stream()
         else {
             return response;
         };
@@ -303,13 +294,11 @@ impl PipewireVideo {
                 return;
             };
             // Copy the frame out so the stream lock is released before GL work.
-            let frame = match pipewire_stream.read() {
-                Ok(stream) => stream.latest_frame,
-                Err(_) => return,
-            };
-            let Some(frame) = frame else {
-                return;
-            };
+            // Should be quick, but still I want this short lived.
+            let Ok(stream) = pipewire_stream.read() else {return};
+            let Some(frame) = stream.latest_frame.clone() else {return};
+            drop(stream);
+
             let gl = painter.gl();
             r.paint(gl, &info, rect, &frame);
         });

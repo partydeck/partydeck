@@ -152,7 +152,7 @@ impl<'a> PipewireInnerVideoProcess<'a> {
                             }
 
                             // Cant disconnect directly because storing the RC causes multi-thread issues,
-                            // Probably should just aquire a writer on main thread to write this, because we cant do true error handling here.
+                            // Probably should just acquire a writer on main thread to write this, because we cant do true error handling here.
 
                             let Some(stream_removed) = streams_map.remove(&pw_id) else {
                                 eprintln!("No stream to disconnect ({pw_id})");

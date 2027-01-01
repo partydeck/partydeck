@@ -234,7 +234,7 @@ pub trait SanitizePath {
 }
 
 impl SanitizePath for String {
-    /// This should not be fully trusted, it mostly works, but could have problems in diffrent char sets.
+    /// This should not be fully trusted, it mostly works, but could have problems in different char sets.
     fn sanitize_path(&self) -> String {
         if self.is_empty() {
             return String::new();

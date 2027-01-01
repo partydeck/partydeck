@@ -207,7 +207,7 @@ impl Screen for SessionScreen {
             state.pending_route = Some(super::Route::Home)
         }
 
-        // Display help / usage stastics for the main window here. Also stop button.
+        // Display help / usage statistics for the main window here. Also stop button.
     }
 
     fn should_capture_ctrl_c(&mut self) -> bool {

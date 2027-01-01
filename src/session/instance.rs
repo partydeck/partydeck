@@ -335,13 +335,13 @@ impl Instance {
                 return InstanceLaunchedStatus::Failed;
             }
 
-            let Ok(bytes_avalib) = bytes_available(launch_proc.1.as_raw_fd()) else {
+            let Ok(bytes_avail) = bytes_available(launch_proc.1.as_raw_fd()) else {
                 eprintln!("Byte length failed to request..?");
                 launch_data.last_error_dont_retry = Some(InstanceLaunchedStatus::Failed);
                 return InstanceLaunchedStatus::Failed;
             };
 
-            if bytes_avalib <= 0 {
+            if bytes_avail <= 0 {
                 return InstanceLaunchedStatus::WaitingFD;
             }
 
@@ -352,7 +352,7 @@ impl Instance {
             };
 
             let mut file = File::from(fd);
-            let mut temp_buf_vec = vec![0; bytes_avalib as usize];
+            let mut temp_buf_vec = vec![0; bytes_avail as usize];
             let buf = temp_buf_vec.as_mut_slice();
             if let Some(file_read_failed) = file.read_exact(buf).err() {
                 eprintln!("Gamescope file read failed: {}", file_read_failed);

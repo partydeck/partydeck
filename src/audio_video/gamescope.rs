@@ -199,10 +199,7 @@ impl GamescopeWaylandState {
         }
         self.last_checked_output_size = Instant::now();
 
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
         input_interface.get_output_size();
         self.has_data_to_send = true;
 
@@ -210,10 +207,7 @@ impl GamescopeWaylandState {
     }
 
     pub fn set_size(&mut self, nested: Vec2, internal: Vec2) -> Result<(), String> {
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
         input_interface.set_output_size(
             nested.x as u32,
             nested.y as u32,
@@ -235,10 +229,7 @@ impl GamescopeWaylandState {
     }
 
     pub fn send_key(&mut self, key: u32, down: bool) -> Result<(), String> {
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
 
         input_interface.keyboard_key(key, down as u32);
         self.has_data_to_send = true;
@@ -247,10 +238,7 @@ impl GamescopeWaylandState {
     }
 
     pub fn mouse_button(&mut self, button: u16, pressed: bool) -> Result<(), String> {
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
         /* input-event-codes.h
         #define BTN_LEFT		0x110
         #define BTN_RIGHT		0x111
@@ -265,10 +253,7 @@ impl GamescopeWaylandState {
     }
 
     pub fn mouse_set(&mut self, pos: Vec2) -> Result<(), String> {
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
         let translated_pos = self.latest_output_size.lerp_inside(pos);
         input_interface.mouse_warp(translated_pos.x as f64, translated_pos.y as f64);
 
@@ -285,10 +270,7 @@ impl GamescopeWaylandState {
         if delta == Vec2::ZERO {
             return Ok(());
         }
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
 
         input_interface.mouse_motion(delta.x as f64, delta.y as f64);
 
@@ -301,14 +283,18 @@ impl GamescopeWaylandState {
             return Ok(());
         }
 
-        let input_interface = self
-            .input_interface
-            .as_ref()
-            .ok_or("No input interface accessable")?;
+        let input_interface = self.get_interface()?;
         input_interface.mouse_scroll((-scroll.x * 120.) as i32, (-scroll.y * 120.) as i32); // Not best rounding here but should be fine
 
         self.has_data_to_send = true;
         Ok(())
+    }
+
+    pub fn get_interface<'a>(&'a self) -> Result<&'a GamescopeInput, String> {
+        self
+            .input_interface
+            .as_ref()
+            .ok_or("No input interface accessible".into())
     }
     
     fn pump(&mut self) -> Result<(), String> {
@@ -385,10 +371,9 @@ impl InstanceStreamView {
     }
 
     pub fn inject_input(&mut self, input: InputEvent) -> Result<(), String> {
-        //todo absoulte positioning, and figuring out mouse buttons?
+        // Todo absolute positioning, and figuring out mouse buttons?
         let evt = input.destructure();
-        // self.wayland_state.send_key(translated_key, true)?
-        // println!("{:#?}", evt);
+        
         match evt {
             evdev::EventSummary::Key(_key_event, key_code, held) => match key_code {
                 evdev::KeyCode::BTN_LEFT
@@ -508,7 +493,7 @@ impl InstanceStreamView {
         // Get updated size doesnt need to be called every frame, but ¯\_( *-* )_/¯
         self.wayland_state.get_size()?;
 
-        // Keys may be inacurate due to egui processing, ui.input(|ui| ui.raw.events) is closer to raw I think
+        // Keys may be inaccurate due to egui processing, ui.input(|ui| ui.raw.events) is closer to raw I think
         if self.last_pointer_pos.is_none()
             && let Some(pointer_pos) = current_pointer_pos
         {
@@ -565,7 +550,7 @@ impl InstanceStreamView {
 // This is from pub fn physicalkey_to_scancode(key: PhysicalKey) -> Option<u32>, but translated to egui key as we cant get back to keycode easily.
 
 // converts to linux uapi keycodes so we can send to gamescope, should match https://github.com/torvalds/linux/blob/master/include/uapi/linux/input-event-codes.h as much as we can
-// Those in comments are ones in hte phisical key winit enum that dont exist here.
+// Those in comments are ones in the physical key winit enum that dont exist here.
 pub fn egui_key_to_xkb(input_key: egui::Key) -> Option<u32> {
     use egui::Key;
 

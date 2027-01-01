@@ -202,7 +202,7 @@ fn enter_new_namespace(
             source_inside: false,
         });
 
-        // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hastle patching
+        // I havent had problems with this on host WL or X11 so I just assume its safe and avoids a lot of hassle patching
         // the out of scope wlroots "issue" that for some reason checks who owns this directory and refuses to launch
         // if its not root or us, and seeing as root -> nobody:nobody, uid != 0.
         mounts.push(MountType::Temp {
@@ -243,7 +243,7 @@ fn give_all_caps() -> anyhow::Result<()> {
         inheritable: u32,
     }
 
-    // Using v3 requries 2 length, see man 2 capset.
+    // Using v3 requires 2 length, see man 2 capset.
     const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 
     let mut header = CapHeader {
@@ -271,7 +271,7 @@ fn give_all_caps() -> anyhow::Result<()> {
             data.as_mut_ptr(),
         )).context("Updating capset")?;
 
-        // Set ambiant caps.
+        // Set ambient caps.
         // This codeblock is AI generated
         let permitted = [data[0].permitted, data[1].permitted];
         for i in 0..64 {

@@ -338,7 +338,7 @@ impl RemoteClient {
             .map_err(|e| {
                 println!("Remote client failed with error: {:?}", e);
             });
-            // TODO: this doesnt properly close the PC when we exit here, maybe keep pc on self_arc so we can close it directly if a error occors.
+            // TODO: this doesnt properly close the PC when we exit here, maybe keep pc on self_arc so we can close it directly if a error occurs.
             toasts.push(
                 toasts::Severity::Info,
                 "Web client disconnected",

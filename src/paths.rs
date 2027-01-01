@@ -59,7 +59,7 @@ pub static BIN_GSC_KBM: LazyLock<PathBuf> = LazyLock::new(|| {
         return gsc_kbm;
     }
 
-    // REALLLY fallback. Shouldnt ever happen lol.
+    // REALLY fallback. Shouldnt ever happen lol.
     let bin = env::current_exe().unwrap().parent().unwrap().join("bin");
     bin.join("gamescope")
 });

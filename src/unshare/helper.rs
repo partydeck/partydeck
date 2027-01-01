@@ -100,7 +100,7 @@ impl RpcSocket {
             None,
         ) {
             Ok(_) => Ok(()),
-            Err(Errno::EPIPE) => Ok(()), // Ignore pipe closed errors, COMS are dead, but we really dont care.
+            Err(Errno::EPIPE) => Ok(()), // Ignore pipe closed errors, comunication dead, but we really dont care.
             Err(e) => Err(e).context("Failed to send message with FDs"),
         }?;
 
@@ -125,7 +125,7 @@ impl RpcSocket {
 
         let msg = match msg_with_err {
             Ok(msg) => msg,
-            Err(Errno::EAGAIN) => anyhow::bail!("Recieving took too long, most likely means container is stuck while starting."),
+            Err(Errno::EAGAIN) => anyhow::bail!("Receiving took too long, most likely means container is stuck while starting."),
             e => e.context("Failed to receive message from socket")?
         };
 
@@ -230,7 +230,7 @@ impl PidFD {
     }
 
     fn wait_inner(&mut self, nonblocking: bool) -> anyhow::Result<Option<i32>> {
-        // TODO WARNING THIS IS USING NEW LINUX KERNEL CALL AS A REQUIREMENT. SHOULD INSTAED CALL TO THE IPC TO GET THIS INFO FROM REAL CHILD TO CHECK IF DEAD.
+        // TODO WARNING THIS IS USING NEW LINUX KERNEL CALL AS A REQUIREMENT. SHOULD INSTEAD CALL TO THE IPC TO GET THIS INFO FROM REAL CHILD TO CHECK IF DEAD.
         if self.last_exit_code.is_some() {
             return Ok(self.last_exit_code);
         }
@@ -401,7 +401,7 @@ impl MountType {
                     base_unshare.join(format!("overlay_work-{}", fastrand::u64(..)));
                 fs::create_dir_all(&work_temp_dir_safe).with_context(||format!("Failed to create work dir: {:?}", work_temp_dir_safe))?;
                 response_mount.extend(match work_temp_dir.clone() {
-                    MountOverlayType::Temp => vec![], // If used, kernel overlay WILL fail. fuse should work as a faillback here. Left for that reason.
+                    MountOverlayType::Temp => vec![], // If used, kernel overlay WILL fail. fuse should work as a fallback here. Left for that reason.
 
                     // Eventually this should be fixed to work, for now this doesnt, bind mount counts as a distinct mount point? Not sure.
                     MountOverlayType::Host(source) => MountType::Bind {

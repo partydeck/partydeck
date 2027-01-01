@@ -84,7 +84,7 @@ impl InputStateInner {
 
         for dev in self.devices.values_mut() {
             if let Some(device_id) = dev.device_id {
-                // Demote a device if users disapear.
+                // Demote a device if users disappear.
                 if !self.targets.keys().any(|x| *x == device_id) {
                     dev.device_id = None
                 }

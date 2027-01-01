@@ -87,15 +87,16 @@ fn prepare_devices(inst: &mut Instance) -> Vec<PathBuf> {
     used_dev_paths
 }
 
-fn prepare_gamescope(inst: &mut Instance) -> anyhow::Result<(Command, OwnedFd)> {
+fn prepare_gamescope(inst: &mut Instance) -> anyhow::Result<(Command, OwnedFd, OwnedFd)> {
     let launch_data = inst.launch_data.as_mut().unwrap();
-
     let h = &launch_data.handler;
     
-    let (ready_read, ready_write) = nix::unistd::pipe().context("Pipe creation error")?;
-
     let mut cmd = Command::new(&*BIN_GSC_KBM);
+
+
+    let (ready_read, ready_write) = nix::unistd::pipe().context("Pipe creation error")?;
     cmd.args(["-R", &format!("/proc/self/fd/{}", ready_write.as_raw_fd())]);
+    // std::mem::forget(ready_write); // Remote will close.
 
     cmd.args([
         "--composite-cursor",
@@ -132,7 +133,7 @@ fn prepare_gamescope(inst: &mut Instance) -> anyhow::Result<(Command, OwnedFd)> 
 
     cmd.arg("--");
 
-    Ok((cmd, ready_read))
+    Ok((cmd, ready_read, ready_write))
 }
 
 fn prepare_game_wrappers(inst: &mut Instance, bind_paths: &mut Vec<(PathBuf, PathBuf)>, cmd: &mut Command) -> anyhow::Result<()> {
@@ -437,11 +438,7 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
     let used_dev_paths = prepare_devices(inst);
 
-    let (mut cmd, gamescope_ready) = prepare_gamescope(inst)?;
-
-    prepare_game_wrappers(inst, &mut bind_paths, &mut cmd)?;
-
-    prepare_game(inst, &mut bind_paths, &mut cmd, &gamedir)?;
+    let (mut cmd, gamescope_ready, _dropable_gamescope_ready_writer) = prepare_gamescope(inst)?;
 
     // Hardcoded overrides that are useful, may change, but left out here as they are not related to a single thing.
     cmd.env("SDL_JOYSTICK_HIDAPI", "0");
@@ -454,6 +451,11 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
         // Okay, so this should allow you to edit it, and use othe env args before and post gamescope instead of just before.
         cmd.args(["env", "-u", "VK_DRIVER_FILES", "--"]);
     }
+
+    prepare_game_wrappers(inst, &mut bind_paths, &mut cmd)?;
+
+    prepare_game(inst, &mut bind_paths, &mut cmd, &gamedir)?;
+
 
     println!("Spawning game command: {:?}", command_to_bash(&cmd, true));
 
@@ -470,6 +472,9 @@ pub fn launch_game_data(inst: &mut Instance, now: Instant) -> anyhow::Result<()>
 
     
     inst.launch_data.as_mut().unwrap().gamescope_proc = Some((child_rmt, gamescope_ready, now + Duration::from_secs(10)));
+
+
+    drop(_dropable_gamescope_ready_writer);
 
     Ok(())
 }

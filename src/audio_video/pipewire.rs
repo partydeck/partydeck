@@ -21,9 +21,14 @@ pub enum PipewireCommand {
     Terminate,
 }
 
+pub struct PipewireThreadDrop {
+    ch: pw::channel::Sender<PipewireCommand>,
+    _thread: JoinHandle<()>,
+}
+
 #[derive(Clone)]
 pub struct PipewireInstance {
-    _thread: Arc<JoinHandle<()>>,
+    _drop_handle: Arc<PipewireThreadDrop>,
     pub channel: pw::channel::Sender<PipewireCommand>,
     pub audio: PipewireInstanceAudio,
     pub video: PipewireInstanceVideo,
@@ -53,9 +58,15 @@ impl PipewireInstance {
                 }
             })?;
 
+
+        let drop_handler = PipewireThreadDrop {
+            ch: sender.clone(),
+            _thread: thread,
+        };
+
         let new_instance = PipewireInstance {
+            _drop_handle: Arc::new(drop_handler),
             channel: sender,
-            _thread: Arc::new(thread),
             audio,
             video,
         };
@@ -64,9 +75,9 @@ impl PipewireInstance {
     }
 }
 
-impl Drop for PipewireInstance {
+impl Drop for PipewireThreadDrop {
     fn drop(&mut self) {
-        let _ = self.channel.send(PipewireCommand::Terminate);
+        let _ = self.ch.send(PipewireCommand::Terminate);
     }
 }
 

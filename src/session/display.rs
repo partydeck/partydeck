@@ -46,9 +46,9 @@ impl Default for MonitorSelection {
 
 #[derive(Default, PartialEq, Clone)]
 pub enum MonitorSizeOptions {
-    #[default]
     Monitor,
     Override(MonitorSize),
+    #[default]
     Dynamic, // Use egui frame size, updating gamescope on our resize. (we use MonitorSize here for sizing.)
 }
 

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Pos2, Rect, Vec2};
-use evdev::{InputEvent, RelativeAxisCode};
+use evdev::{AbsoluteAxisCode, InputEvent, RelativeAxisCode};
 use wayland_backend::client::WaylandError;
 use wayland_client::protocol::wl_registry;
 use wayland_client::{Connection, Dispatch, Proxy};
@@ -54,6 +54,7 @@ pub struct GamescopeWaylandState {
 
     pub pipewire_node: Option<u32>,
     pub latest_output_size: Rect,
+    pub has_size_change: bool,
     last_checked_output_size: Instant,
 
     // Warning, can hardlock if used in callback! I dont like this arc, but I will need to figure out later.
@@ -130,13 +131,17 @@ impl Dispatch<GamescopeInput, ()> for GamescopeWaylandState {
                 // Nested size is what mouse coordinates are scaled against;
                 // output size is the original rendered content.
                 // Lossy, maybe fix later, but who is using a near 32 bit int screen?
-                state.latest_output_size = Rect {
+                let new_size = Rect {
                     min: Pos2::ZERO,
                     max: Pos2 {
                         x: nested_width as f32,
                         y: nested_height as f32,
                     },
                 };
+
+                state.has_size_change |= new_size == state.latest_output_size;
+
+                state.latest_output_size = new_size;
             }
         }
     }
@@ -161,6 +166,7 @@ impl GamescopeWaylandState {
 
             pipewire_node: None,
             latest_output_size: Rect::ZERO,
+            has_size_change: false,
             last_checked_output_size: Instant::now(),
 
             event_queue: event_queue.clone(),
@@ -325,6 +331,12 @@ impl GamescopeWaylandState {
 
         Ok(())
     }
+
+    pub fn handle_size_change(&mut self) -> bool {
+        let is_new_size = self.has_size_change;
+        self.has_size_change = false;
+        is_new_size
+    }
 }
 
 /// Displays one instance's PipeWire stream and forwards hovered keyboard and
@@ -399,40 +411,51 @@ impl InstanceStreamView {
                 _relative_axis_event,
                 relative_axis_code,
                 move_amt,
-            ) => {
-                match relative_axis_code {
-                    RelativeAxisCode::REL_X => {
-                        self.wayland_state.mouse_move(Vec2 {
-                            x: move_amt as f32,
-                            y: 0.0,
-                        })?;
-                    }
-                    RelativeAxisCode::REL_Y => {
-                        self.wayland_state.mouse_move(Vec2 {
-                            x: 0.0,
-                            y: move_amt as f32,
-                        })?;
-                    }
-                    // RelativeAxisCode::REL_WHEEL => {
-                    //     self.wayland_state.mouse_scroll(Vec2 { x: 0.0, y: move_amt as f32 })?;
-                    // }
-                    RelativeAxisCode::REL_WHEEL_HI_RES => {
-                        self.wayland_state.mouse_scroll(Vec2 {
-                            x: 0.0,
-                            y: move_amt as f32 / 120.0,
-                        })?;
-                    }
-                    RelativeAxisCode::REL_HWHEEL_HI_RES => {
-                        self.wayland_state.mouse_scroll(Vec2 {
-                            x: move_amt as f32 / 120.0,
-                            y: 0.0,
-                        })?;
-                    }
-                    _ => {}
+            ) => match relative_axis_code {
+                RelativeAxisCode::REL_X => {
+                    self.wayland_state.mouse_move(Vec2 {
+                        x: move_amt as f32,
+                        y: 0.0,
+                    })?;
                 }
+                RelativeAxisCode::REL_Y => {
+                    self.wayland_state.mouse_move(Vec2 {
+                        x: 0.0,
+                        y: move_amt as f32,
+                    })?;
+                }
+                RelativeAxisCode::REL_WHEEL_HI_RES => {
+                    self.wayland_state.mouse_scroll(Vec2 {
+                        x: 0.0,
+                        y: move_amt as f32 / 120.0,
+                    })?;
+                }
+                RelativeAxisCode::REL_HWHEEL_HI_RES => {
+                    self.wayland_state.mouse_scroll(Vec2 {
+                        x: move_amt as f32 / 120.0,
+                        y: 0.0,
+                    })?;
+                }
+                _ => {}
             }
-            evdev::EventSummary::AbsoluteAxis(_absolute_axis_event, _absolute_axis_code, _) => {
-                todo!()
+            evdev::EventSummary::AbsoluteAxis(
+                _absolute_axis_event, 
+                absolute_axis_code, 
+                location
+            ) => match absolute_axis_code {
+                AbsoluteAxisCode::ABS_X => {
+                    self.wayland_state.mouse_set(Vec2 {
+                        x: location as f32,
+                        y: 0.0,
+                    })?;
+                }
+                AbsoluteAxisCode::ABS_Y => {
+                    self.wayland_state.mouse_set(Vec2 {
+                        x: 0.0,
+                        y: location as f32,
+                    })?;
+                }
+                _ => {}
             }
             _ => {}
         }
@@ -472,12 +495,15 @@ impl InstanceStreamView {
             self.last_size_requested = desired_size;
         }
 
+        if self.wayland_state.handle_size_change() {
+            self.last_pointer_pos = None;
+        }
+
         let response = self.video.ui(ui, desired_size);
 
         let current_pointer_state = response.ctx.input(|i| i.pointer.clone());
 
         let current_keys_down = ui.input(|i| i.keys_down.clone());
-        // current_keys_down.map
 
         let current_pointer_pos = current_pointer_state
             .latest_pos()
@@ -537,8 +563,7 @@ impl InstanceStreamView {
         }
 
         self.last_pointer_pos = current_pointer_pos;
-        // if self.wayland_state.latest_output_size
-        // self.wayland_state.set_size(desired_size, desired_size)?;
+
         self.wayland_state.pump()?; // Only runs if we actually updated anything.
 
         Ok(response)

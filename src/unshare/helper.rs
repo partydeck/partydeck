@@ -100,7 +100,7 @@ impl RpcSocket {
             None,
         ) {
             Ok(_) => Ok(()),
-            Err(Errno::EPIPE) => Ok(()), // Ignore pipe closed errors, comunication dead, but we really dont care.
+            Err(Errno::EPIPE) => Ok(()), // Ignore pipe closed errors, communication dead, but we really dont care.
             Err(e) => Err(e).context("Failed to send message with FDs"),
         }?;
 

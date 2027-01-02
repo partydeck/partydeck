@@ -111,7 +111,7 @@ pub struct Instance {
     pub launch_data: Option<InstanceLaunched>,
 }
 
-// Fn is_alive (used to prevent rendering in layout, but without removing form display vec)
+// Fn is_alive (used to prevent rendering in layout, but without removing from display vec)
 use nix::ioctl_read_bad;
 use nix::libc::FIONREAD;
 use std::os::unix::io::RawFd;

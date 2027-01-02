@@ -226,7 +226,7 @@ pub struct DmaBufFrame {
 }
 impl Drop for DmaBufFrame {
     fn drop(&mut self) {
-        unsafe {nix::libc::close(self.fd as i32)};
+        // unsafe {nix::libc::close(self.fd as i32)};
     }
 }
 
@@ -370,7 +370,11 @@ impl PipewireVideoStream {
                 // TODO this fd is "dropped" at the end here. This is unsafe, we should dup it.
                 // But I have not decided if I really want to do that yet.
                 // IF WE DUPE IT, WE HAVE TO make DMABUF close(fd) the fd when we drop, otherwise this leaks fd ids.
-                let fd = unsafe {nix::libc::dup(fd as i32) as i64};
+                // Left disabled for now as this causes massive lag due to "egl: DMA-BUF import failed: eglCreateImageKHR failed (error 0x3003)"
+                // If we dup, we have to close, if we close too soon (on drop above), we fail to import.
+                // We need to ideally clone a second time then.
+                // Overall, too much work for now, and this works mostly safe because pipewire reuses and keeps the fds alive.
+                // let fd = unsafe {nix::libc::dup(fd as i32) as i64};
 
 
                 let mut write_pw_stream = stream_metadata.write().unwrap();
